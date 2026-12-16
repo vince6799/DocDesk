@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-current="zh">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -60,7 +60,7 @@ html[data-current="zh"] h3[data-lang="zh"],html[data-current="en"] h3[data-lang=
 @media (max-width:640px){.hero h1{font-size:34px}.mock .cols{grid-template-columns:1fr}.mock .side{display:none}nav a{display:none}}
 </style>
 </head>
-<body data-current="zh">
+<body>
 <header class="top">
   <div class="wrap">
     <a class="brand" href="#">DocDesk</a>
@@ -168,7 +168,7 @@ packaging/macos/make-app.sh target/release/explorer-ui dist 0.1.0   # macOS: dis
   const nav = (navigator.language || "en").toLowerCase();
   const guess = nav.startsWith("zh") ? "zh" : nav.startsWith("ja") ? "ja" : "en";
   const set = (l) => {
-    document.body.dataset.current = l;
+    document.documentElement.dataset.current = l;
     document.documentElement.lang = l === "zh" ? "zh-CN" : l === "ja" ? "ja" : "en";
     document.getElementById("lang").value = l;
   };
