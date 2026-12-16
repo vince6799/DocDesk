@@ -22,6 +22,16 @@
 
 请从 [GitHub Releases](https://github.com/vince6799/DocDesk/releases) 下载对应平台的安装包。macOS 用户解压 `.app` 后，将它拖入「应用程序」即可。
 
+### macOS 首次打开
+
+当前 macOS 应用未使用 Apple Developer ID 签名，也未经 Apple 公证，因此 Gatekeeper 可能提示无法验证 `DocDesk.app` 是否包含恶意软件。如果确认安装包来自本项目的 Releases 页面，可在 Finder 中按住 Control 并点按 `DocDesk.app`，选择「打开」，然后再次确认「打开」。如果 macOS 仍然拦截，请前往「系统设置 → 隐私与安全性」，为 DocDesk 选择「仍要打开」。
+
+也可以在将应用移入「应用程序」后，在终端移除隔离属性：
+
+```bash
+xattr -dr com.apple.quarantine "/Applications/DocDesk.app"
+```
+
 ### 从源码构建
 
 安装稳定版 [Rust](https://rustup.rs/)，然后运行：

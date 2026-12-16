@@ -22,6 +22,16 @@
 
 Download an installer for your platform from [GitHub Releases](https://github.com/vince6799/DocDesk/releases). On macOS, unzip the `.app` and drag it to Applications.
 
+### First launch on macOS
+
+The macOS app is not signed with an Apple Developer ID or notarized, so Gatekeeper may say it cannot verify that `DocDesk.app` is free of malware. If you trust the package downloaded from this project's Releases page, Control-click `DocDesk.app` in Finder, choose **Open**, then confirm **Open**. If macOS still blocks it, go to **System Settings → Privacy & Security** and choose **Open Anyway** for DocDesk.
+
+As a fallback, after moving the app to Applications, remove its quarantine attribute in Terminal:
+
+```bash
+xattr -dr com.apple.quarantine "/Applications/DocDesk.app"
+```
+
 ### Build from source
 
 Install stable [Rust](https://rustup.rs/), then run:

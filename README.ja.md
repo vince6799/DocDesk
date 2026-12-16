@@ -22,6 +22,16 @@
 
 [GitHub Releases](https://github.com/vince6799/DocDesk/releases) からお使いのプラットフォーム向けのインストーラーをダウンロードしてください。macOS では `.app` を展開し、「アプリケーション」フォルダーにドラッグします。
 
+### macOS での初回起動
+
+現在の macOS アプリは Apple Developer ID による署名と Apple の公証を受けていないため、Gatekeeper が `DocDesk.app` の安全性を確認できないという警告を表示することがあります。このプロジェクトの Releases ページからダウンロードしたファイルであることを確認したうえで、Finder で `DocDesk.app` を Control キーを押しながらクリックし、「開く」を選んで、もう一度「開く」を確認してください。それでもブロックされる場合は、「システム設定 → プライバシーとセキュリティ」を開き、DocDesk の「このまま開く」を選びます。
+
+アプリを「アプリケーション」フォルダーに移動した後、ターミナルで隔離属性を削除する方法もあります。
+
+```bash
+xattr -dr com.apple.quarantine "/Applications/DocDesk.app"
+```
+
 ### ソースからビルド
 
 安定版の [Rust](https://rustup.rs/) をインストールして、次を実行します。

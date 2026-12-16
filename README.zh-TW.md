@@ -22,6 +22,16 @@
 
 請從 [GitHub Releases](https://github.com/vince6799/DocDesk/releases) 下載適用於您平台的安裝檔。macOS 使用者解壓縮 `.app` 後，將它拖曳至「應用程式」即可。
 
+### macOS 首次開啟
+
+目前的 macOS 應用程式未使用 Apple Developer ID 簽署，也未經 Apple 公證，因此 Gatekeeper 可能會提示無法確認 `DocDesk.app` 是否含有惡意軟體。如果確認安裝檔來自本專案的 Releases 頁面，可在 Finder 中按住 Control 並點按 `DocDesk.app`，選擇「打開」，再確認一次。如果 macOS 仍然封鎖，請前往「系統設定 → 隱私權與安全性」，為 DocDesk 選擇「仍要打開」。
+
+也可以在將應用程式移至「應用程式」後，在終端機移除隔離屬性：
+
+```bash
+xattr -dr com.apple.quarantine "/Applications/DocDesk.app"
+```
+
 ### 從原始碼建置
 
 安裝穩定版 [Rust](https://rustup.rs/)，然後執行：
