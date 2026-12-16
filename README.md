@@ -20,7 +20,7 @@
 
 ## Download and install
 
-Download an installer for your platform from [GitHub Releases](https://github.com/vince-ding_tmemu/DocDesk/releases). On macOS, unzip the `.app` and drag it to Applications.
+Download an installer for your platform from [GitHub Releases](https://github.com/vince6799/DocDesk/releases). On macOS, unzip the `.app` and drag it to Applications.
 
 ### Build from source
 

@@ -20,7 +20,7 @@
 
 ## 下載與安裝
 
-請從 [GitHub Releases](https://github.com/vince-ding_tmemu/DocDesk/releases) 下載適用於您平台的安裝檔。macOS 使用者解壓縮 `.app` 後，將它拖曳至「應用程式」即可。
+請從 [GitHub Releases](https://github.com/vince6799/DocDesk/releases) 下載適用於您平台的安裝檔。macOS 使用者解壓縮 `.app` 後，將它拖曳至「應用程式」即可。
 
 ### 從原始碼建置
 

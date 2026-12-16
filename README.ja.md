@@ -20,7 +20,7 @@
 
 ## ダウンロードとインストール
 
-[GitHub Releases](https://github.com/vince-ding_tmemu/DocDesk/releases) からお使いのプラットフォーム向けのインストーラーをダウンロードしてください。macOS では `.app` を展開し、「アプリケーション」フォルダーにドラッグします。
+[GitHub Releases](https://github.com/vince6799/DocDesk/releases) からお使いのプラットフォーム向けのインストーラーをダウンロードしてください。macOS では `.app` を展開し、「アプリケーション」フォルダーにドラッグします。
 
 ### ソースからビルド
 
