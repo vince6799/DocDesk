@@ -1,0 +1,339 @@
+//! 把源码视图中的编辑结果写回原文件。
+//! 只允许写入已索引根目录内、扩展名为 md / html 的文件；路径键形如 `标签/相对路径`。
+
+use std::collections::HashSet;
+use std::fs;
+use std::path::{Component, Path, PathBuf};
+
+use anyhow::{bail, Context, Result};
+
+use crate::config::{ext_matches, RootDir};
+
+/// 测试用的唯一后缀（进程号 + 时间）
+#[cfg(test)]
+pub(crate) fn tests_suffix() -> u128 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0)
+}
+
+/// 允许编辑的扩展名（与页面中可渲染的类型一致）
+const EDITABLE: &[&str] = &["md", "markdown", "htm", "html"];
+
+/// 把 `content` 写入路径键 `logical` 对应的文件，返回实际写入的绝对路径
+pub fn write_document(
+    roots: &[RootDir],
+    extensions: &HashSet<String>,
+    logical: &str,
+    content: &str,
+) -> Result<PathBuf> {
+    let (label, rel) = logical
+        .split_once('/')
+        .context("路径格式错误")?;
+    let root = roots
+        .iter()
+        .find(|r| r.label == label)
+        .context("该文件不在索引根目录中")?;
+
+    // 相对路径只能是普通的目录名，不允许 .. 或绝对路径
+    let rel_path = Path::new(rel);
+    if rel.is_empty() || !rel_path.components().all(|c| matches!(c, Component::Normal(_))) {
+        bail!("非法的文件路径");
+    }
+    let name = rel_path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let ext = name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
+    if !EDITABLE.contains(&ext.as_str()) || !ext_matches(extensions, &name) {
+        bail!("该类型的文件不支持保存");
+    }
+
+    let target = root.path.join(rel_path);
+    if !target.is_file() {
+        bail!("文件不存在：{logical}");
+    }
+    // 规范化后仍必须位于根目录内（防止符号链接跳出根目录）
+    let canon = fs::canonicalize(&target).context("无法解析文件路径")?;
+    let canon_root = fs::canonicalize(&root.path).context("无法解析根目录")?;
+    if !canon.starts_with(&canon_root) {
+        bail!("文件不在索引根目录内");
+    }
+
+    fs::write(&canon, content).with_context(|| format!("写入失败：{}", canon.display()))?;
+    Ok(canon)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    fn setup() -> (PathBuf, Vec<RootDir>, HashSet<String>) {
+        let base = std::env::temp_dir().join(format!("explorer-save-{}-{}", std::process::id(), rand_suffix()));
+        let root = base.join("docs");
+        fs::create_dir_all(root.join("sub")).unwrap();
+        fs::write(root.join("a.md"), "old").unwrap();
+        fs::write(root.join("sub/b.html"), "old").unwrap();
+        fs::write(root.join("c.txt"), "old").unwrap();
+        let roots = vec![RootDir { label: "docs".into(), path: fs::canonicalize(&root).unwrap() }];
+        let exts: HashSet<String> = ["md", "html", "txt"].iter().map(|s| s.to_string()).collect();
+        (base, roots, exts)
+    }
+
+    fn rand_suffix() -> u128 {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0)
+    }
+
+    #[test]
+    fn writes_editable_files_inside_roots() {
+        let (base, roots, exts) = setup();
+        write_document(&roots, &exts, "docs/a.md", "new").unwrap();
+        assert_eq!(fs::read_to_string(roots[0].path.join("a.md")).unwrap(), "new");
+        write_document(&roots, &exts, "docs/sub/b.html", "<p>x</p>").unwrap();
+        assert_eq!(fs::read_to_string(roots[0].path.join("sub/b.html")).unwrap(), "<p>x</p>");
+        fs::remove_dir_all(base).ok();
+    }
+
+    #[test]
+    fn rejects_traversal_unknown_root_and_other_types() {
+        let (base, roots, exts) = setup();
+        assert!(write_document(&roots, &exts, "docs/../x.md", "bad").is_err());
+        assert!(write_document(&roots, &exts, "docs/sub/../../x.md", "bad").is_err());
+        assert!(write_document(&roots, &exts, "other/a.md", "bad").is_err());
+        assert!(write_document(&roots, &exts, "docs/c.txt", "bad").is_err());
+        assert!(write_document(&roots, &exts, "docs/missing.md", "bad").is_err());
+        assert_eq!(fs::read_to_string(roots[0].path.join("c.txt")).unwrap(), "old");
+        fs::remove_dir_all(base).ok();
+    }
+}
+
+// ---- 文件管理：新建目录 / 新建文件 / 重命名 / 删除 / 移动 ----
+// 路径键形如 `标签/相对路径`；标签本身（不带相对路径）表示根目录，根目录不能删除、重命名或移动。
+
+/// 文件或目录名是否合法：非空、不含路径分隔符和控制字符、不是 . 或 ..、前后无空白
+pub fn valid_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 255
+        && name == name.trim()
+        && name != "."
+        && name != ".."
+        && !name.chars().any(|c| c == '/' || c == '\\' || c.is_control())
+}
+
+/// 解析路径键为绝对路径；拒绝 .. 与绝对路径，并确认位于根目录内（含符号链接的情况）
+fn resolve(roots: &[RootDir], logical: &str) -> Result<(RootDir, PathBuf, String)> {
+    let (label, rel) = match logical.split_once('/') {
+        Some((l, r)) => (l, r),
+        None => (logical, ""),
+    };
+    let root = roots
+        .iter()
+        .find(|r| r.label == label)
+        .cloned()
+        .context("该位置不在索引根目录中")?;
+    let rel_path = Path::new(rel);
+    if !rel_path.components().all(|c| matches!(c, Component::Normal(_))) {
+        bail!("非法的路径");
+    }
+    let abs = root.path.join(rel_path);
+    let canon_root = fs::canonicalize(&root.path).context("无法解析根目录")?;
+    // 已存在的路径必须规范化后仍在根目录内
+    if let Ok(canon) = fs::canonicalize(&abs) {
+        if !canon.starts_with(&canon_root) {
+            bail!("路径不在索引根目录内");
+        }
+    }
+    Ok((root, abs, rel.to_string()))
+}
+
+/// 目录是否存在（不跟随符号链接）
+fn is_real_dir(p: &Path) -> bool {
+    fs::symlink_metadata(p).map(|m| m.is_dir()).unwrap_or(false)
+}
+
+fn check_file_ext(extensions: &HashSet<String>, name: &str) -> Result<()> {
+    if !ext_matches(extensions, name) {
+        bail!("文件扩展名只能是索引设置中的类型");
+    }
+    Ok(())
+}
+
+fn join_logical(parent: &str, name: &str) -> String {
+    if parent.is_empty() {
+        name.to_string()
+    } else {
+        format!("{parent}/{name}")
+    }
+}
+
+/// 在 parent 目录下新建子目录
+pub fn create_dir(roots: &[RootDir], parent: &str, name: &str) -> Result<String> {
+    if !valid_name(name) {
+        bail!("目录名不合法");
+    }
+    let (_root, abs, _) = resolve(roots, parent)?;
+    if !is_real_dir(&abs) {
+        bail!("父目录不存在");
+    }
+    let target = abs.join(name);
+    if fs::symlink_metadata(&target).is_ok() {
+        bail!("同名文件或目录已存在");
+    }
+    fs::create_dir(&target).with_context(|| format!("创建目录失败：{}", target.display()))?;
+    Ok(join_logical(parent, name))
+}
+
+/// 在 parent 目录下新建空文件（扩展名必须是索引设置中的类型）
+pub fn create_file(roots: &[RootDir], extensions: &HashSet<String>, parent: &str, name: &str) -> Result<String> {
+    if !valid_name(name) {
+        bail!("文件名不合法");
+    }
+    check_file_ext(extensions, name)?;
+    let (_root, abs, _) = resolve(roots, parent)?;
+    if !is_real_dir(&abs) {
+        bail!("父目录不存在");
+    }
+    let target = abs.join(name);
+    fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&target)
+        .map_err(|e| match e.kind() {
+            std::io::ErrorKind::AlreadyExists => anyhow::anyhow!("同名文件已存在"),
+            _ => anyhow::anyhow!("新建文件失败：{e}"),
+        })?;
+    Ok(join_logical(parent, name))
+}
+
+/// 删除文件或目录（目录会连同内容一起删除）；根目录不能删除
+pub fn delete(roots: &[RootDir], logical: &str) -> Result<()> {
+    let (_root, abs, rel) = resolve(roots, logical)?;
+    if rel.is_empty() {
+        bail!("根目录不能删除");
+    }
+    let meta = fs::symlink_metadata(&abs).context("文件或目录不存在")?;
+    if meta.file_type().is_symlink() {
+        bail!("不能删除符号链接");
+    }
+    if meta.is_dir() {
+        fs::remove_dir_all(&abs).with_context(|| format!("删除失败：{}", abs.display()))?;
+    } else {
+        fs::remove_file(&abs).with_context(|| format!("删除失败：{}", abs.display()))?;
+    }
+    Ok(())
+}
+
+/// 重命名：新名称在同一目录下；文件的新名称仍须是索引设置中的扩展名
+pub fn rename(roots: &[RootDir], extensions: &HashSet<String>, logical: &str, new_name: &str) -> Result<String> {
+    if !valid_name(new_name) {
+        bail!("名称不合法");
+    }
+    let (_root, abs, rel) = resolve(roots, logical)?;
+    if rel.is_empty() {
+        bail!("根目录不能重命名");
+    }
+    let meta = fs::symlink_metadata(&abs).context("文件或目录不存在")?;
+    if meta.file_type().is_symlink() {
+        bail!("不能重命名符号链接");
+    }
+    if !meta.is_dir() {
+        check_file_ext(extensions, new_name)?;
+    }
+    let parent_abs = abs.parent().context("无法确定父目录")?;
+    let target = parent_abs.join(new_name);
+    if fs::symlink_metadata(&target).is_ok() {
+        bail!("同名文件或目录已存在");
+    }
+    fs::rename(&abs, &target).with_context(|| format!("重命名失败：{}", abs.display()))?;
+    let parent_logical = logical.rsplit_once('/').map(|(p, _)| p).unwrap_or("");
+    Ok(join_logical(parent_logical, new_name))
+}
+
+/// 把 src 移动到目录 dest_dir 下（保持名称）。不能移动根目录；不能把目录移动到自己内部
+pub fn move_into(roots: &[RootDir], src: &str, dest_dir: &str) -> Result<String> {
+    let (_r1, src_abs, src_rel) = resolve(roots, src)?;
+    if src_rel.is_empty() {
+        bail!("根目录不能移动");
+    }
+    let (_r2, dest_abs, _) = resolve(roots, dest_dir)?;
+    if !is_real_dir(&dest_abs) {
+        bail!("目标目录不存在");
+    }
+    let src_meta = fs::symlink_metadata(&src_abs).context("源文件或目录不存在")?;
+    if src_meta.file_type().is_symlink() {
+        bail!("不能移动符号链接");
+    }
+    let name = src_abs
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .context("无法确定名称")?;
+    if src_meta.is_dir() {
+        let src_canon = fs::canonicalize(&src_abs)?;
+        let dest_canon = fs::canonicalize(&dest_abs)?;
+        if dest_canon.starts_with(&src_canon) {
+            bail!("不能把目录移动到它自己的内部");
+        }
+    }
+    let target = dest_abs.join(&name);
+    if src_abs == target {
+        return Ok(src.to_string());
+    }
+    if fs::symlink_metadata(&target).is_ok() {
+        bail!("目标位置已有同名文件或目录");
+    }
+    fs::rename(&src_abs, &target).with_context(|| format!("移动失败（跨磁盘的移动不支持）：{}", src_abs.display()))?;
+    Ok(join_logical(dest_dir, &name))
+}
+
+#[cfg(test)]
+mod ops_tests {
+    use super::*;
+
+    fn setup() -> (PathBuf, Vec<RootDir>, HashSet<String>) {
+        let base = std::env::temp_dir().join(format!("explorer-ops-{}-{}", std::process::id(), super::tests_suffix()));
+        let root = base.join("docs");
+        fs::create_dir_all(root.join("a")).unwrap();
+        fs::create_dir_all(root.join("b")).unwrap();
+        fs::write(root.join("a/x.md"), "x").unwrap();
+        let roots = vec![RootDir { label: "docs".into(), path: fs::canonicalize(&root).unwrap() }];
+        let exts: HashSet<String> = ["md", "html"].iter().map(|s| s.to_string()).collect();
+        (base, roots, exts)
+    }
+
+    #[test]
+    fn create_rename_move_delete() {
+        let (base, roots, exts) = setup();
+        assert_eq!(create_dir(&roots, "docs", "new").unwrap(), "docs/new");
+        assert!(create_dir(&roots, "docs", "new").is_err(), "同名目录应失败");
+        assert_eq!(create_file(&roots, &exts, "docs/new", "n.md").unwrap(), "docs/new/n.md");
+        assert!(create_file(&roots, &exts, "docs/new", "bad.txt").is_err(), "扩展名不在设置中应失败");
+        assert_eq!(rename(&roots, &exts, "docs/a/x.md", "y.html").unwrap(), "docs/a/y.html");
+        assert!(rename(&roots, &exts, "docs/a/y.html", "y.txt").is_err());
+        assert_eq!(move_into(&roots, "docs/a/y.html", "docs/b").unwrap(), "docs/b/y.html");
+        assert!(roots[0].path.join("b/y.html").is_file());
+        assert!(move_into(&roots, "docs/a", "docs/a").is_err(), "目录不能移动到自己内部");
+        assert!(move_into(&roots, "docs/b", "docs/b/new").is_err(), "不能移动到自身内部");
+        delete(&roots, "docs/b/y.html").unwrap();
+        delete(&roots, "docs/new").unwrap();
+        assert!(!roots[0].path.join("new").exists());
+        assert!(delete(&roots, "docs").is_err(), "根目录不能删除");
+        assert!(rename(&roots, &exts, "docs", "other").is_err(), "根目录不能重命名");
+        fs::remove_dir_all(base).ok();
+    }
+
+    #[test]
+    fn rejects_bad_names_and_traversal() {
+        let (base, roots, exts) = setup();
+        assert!(create_dir(&roots, "docs", "..").is_err());
+        assert!(create_dir(&roots, "docs", "a/b").is_err());
+        assert!(create_dir(&roots, "docs/../..", "x").is_err());
+        assert!(delete(&roots, "docs/../a").is_err());
+        assert!(create_file(&roots, &exts, "other", "x.md").is_err());
+        fs::remove_dir_all(base).ok();
+    }
+}

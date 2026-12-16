@@ -1,0 +1,278 @@
+//! 界面多语言：简体中文、繁体中文、英文、日文。
+//! 所有面向用户的文本集中在 STRINGS 中（页面、设置窗口、原生弹窗、文件提示、表单错误）。
+//! 占位符用 {0}、{1}… 表示，页面（JS）与 Rust 端使用同一套规则。
+
+use std::collections::BTreeMap;
+
+/// 界面语言
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Lang {
+    ZhCn,
+    ZhTw,
+    En,
+    Ja,
+}
+
+impl Lang {
+    /// 配置文件与页面中使用的语言代码
+    pub fn code(self) -> &'static str {
+        match self {
+            Lang::ZhCn => "zh-CN",
+            Lang::ZhTw => "zh-TW",
+            Lang::En => "en",
+            Lang::Ja => "ja",
+        }
+    }
+
+    /// 解析语言代码（大小写不敏感，允许 zh-Hans / zh-Hant 等写法）
+    pub fn parse(s: &str) -> Option<Lang> {
+        let s = s.trim().to_ascii_lowercase().replace('_', "-");
+        match s.as_str() {
+            "zh-cn" | "zh-hans" | "zh" => Some(Lang::ZhCn),
+            "zh-tw" | "zh-hant" | "zh-hk" | "zh-mo" => Some(Lang::ZhTw),
+            "en" => Some(Lang::En),
+            "ja" => Some(Lang::Ja),
+            _ => None,
+        }
+    }
+
+    /// 由系统区域设置（如 "zh-Hans-CN"、"en-US"、"ja-JP"）得到界面语言；无法识别时用英文
+    pub fn from_locale(locale: &str) -> Lang {
+        let l = locale.to_ascii_lowercase().replace('_', "-");
+        if l.starts_with("zh") {
+            if l.contains("hant") || l.ends_with("-tw") || l.ends_with("-hk") || l.ends_with("-mo") {
+                Lang::ZhTw
+            } else {
+                Lang::ZhCn
+            }
+        } else if l.starts_with("ja") {
+            Lang::Ja
+        } else {
+            Lang::En
+        }
+    }
+
+    /// 日期格式使用的区域
+    pub fn date_locale(self) -> &'static str {
+        match self {
+            Lang::ZhCn => "zh-CN",
+            Lang::ZhTw => "zh-TW",
+            Lang::En => "en-US",
+            Lang::Ja => "ja-JP",
+        }
+    }
+}
+
+/// 系统语言（读取系统区域设置；失败时为英文）
+pub fn system_lang() -> Lang {
+    sys_locale::get_locale()
+        .map(|l| Lang::from_locale(&l))
+        .unwrap_or(Lang::En)
+}
+
+/// (键, [简体中文, 繁体中文, 英文, 日文])
+const STRINGS: &[(&str, [&str; 4])] = &[
+    // ---- 主页面 ----
+    ("toggle.label", ["☰ 目录", "☰ 目錄", "☰ Tree", "☰ 目録"]),
+    ("toggle.title", ["显示/隐藏目录树 (Ctrl/⌘+B)", "顯示／隱藏目錄樹 (Ctrl/⌘+B)", "Show/hide tree (Ctrl/⌘+B)", "ディレクトリの表示/非表示 (Ctrl/⌘+B)"]),
+    ("tab.dir", ["目录", "目錄", "Tree", "ディレクトリ"]),
+    ("tab.recent", ["最近浏览", "最近瀏覽", "Recent", "最近閲覧"]),
+    ("tab.fav", ["收藏", "收藏", "Favorites", "お気に入り"]),
+    ("sidebar.resize", ["拖动调整目录宽度", "拖曳調整目錄寬度", "Drag to resize the sidebar", "ドラッグで目録の幅を調整"]),
+    ("splitter.title", ["拖动调整高度", "拖曳調整高度", "Drag to resize", "ドラッグで高さを調整"]),
+    ("viewer.none", ["未选择文件", "未選擇檔案", "No file selected", "ファイル未選択"]),
+    ("mode.render", ["渲染", "渲染", "Rendered", "表示"]),
+    ("mode.render.title", ["渲染预览", "渲染預覽", "Rendered preview", "レンダリング表示"]),
+    ("mode.source", ["源码", "原始碼", "Source", "ソース"]),
+    ("mode.source.title", ["查看源码", "查看原始碼", "View source", "ソースを表示"]),
+    ("fav.add", ["☆ 收藏", "☆ 收藏", "☆ Favorite", "☆ お気に入り"]),
+    ("fav.add.title", ["把当前文档加入收藏", "把目前文件加入收藏", "Add this document to favorites", "このドキュメントをお気に入りに追加"]),
+    ("fav.on", ["★ 已收藏", "★ 已收藏", "★ Favorited", "★ 登録済み"]),
+    ("fav.on.title", ["取消收藏", "取消收藏", "Remove from favorites", "お気に入りから削除"]),
+    ("max.label", ["⤢ 最大化", "⤢ 最大化", "⤢ Maximize", "⤢ 最大化"]),
+    ("max.title", ["最大化内容区 (Esc 退出)", "最大化內容區 (Esc 退出)", "Maximize content (Esc to exit)", "内容を最大化 (Esc で戻る)"]),
+    ("max.restore.title", ["还原", "還原", "Restore", "元に戻す"]),
+    ("max.restore", ["⤡ 还原", "⤡ 還原", "⤡ Restore", "⤡ 元に戻す"]),
+    ("fs.label", ["⛶ 全屏", "⛶ 全螢幕", "⛶ Full screen", "⛶ 全画面"]),
+    ("fs.title", ["内容区全屏显示 (Esc 退出)", "內容區全螢幕顯示 (Esc 退出)", "Full-screen content (Esc to exit)", "内容を全画面表示 (Esc で終了)"]),
+    ("fs.exit", ["按 Esc 退出全屏 ✕", "按 Esc 退出全螢幕 ✕", "Press Esc to exit full screen ✕", "Esc で全画面を終了 ✕"]),
+    ("hint.select", ["在左侧或上方列表中选择一个文件查看内容。", "在左側或上方清單中選擇一個檔案檢視內容。", "Select a file from the list to view its content.", "左または上の一覧からファイルを選択してください。"]),
+    ("root.virtual", ["索引根目录", "索引根目錄", "Index folders", "インデックスフォルダ"]),
+    ("list.view.list", ["列表", "列表", "List", "リスト"]),
+    ("list.view.icon", ["图标", "圖示", "Icons", "アイコン"]),
+    ("list.hide", ["收起文件列表", "收起檔案列表", "Collapse file list", "ファイル一覧を折りたたむ"]),
+    ("list.hide.title", ["隐藏右上方的文件列表，内容区域占满", "隱藏右上方的檔案列表，內容區域佔滿", "Hide the file list above so the content fills the pane", "右上のファイル一覧を隠し、内容を広げます"]),
+    ("list.show", ["展开文件列表", "展開檔案列表", "Expand file list", "ファイル一覧を展開"]),
+    ("list.show.title", ["显示右上方的文件列表", "顯示右上方的檔案列表", "Show the file list above", "右上のファイル一覧を表示します"]),
+    ("save.button", ["保存", "儲存", "Save", "保存"]),
+    ("save.title", ["保存修改到原文件 (Ctrl/⌘+S)", "儲存修改到原檔案 (Ctrl/⌘+S)", "Save changes to the file (Ctrl/⌘+S)", "変更を元のファイルに保存 (Ctrl/⌘+S)"]),
+    ("save.ask.title", ["未保存的修改", "未儲存的修改", "Unsaved changes", "未保存の変更"]),
+    ("save.ask.msg", ["“{0}” 有未保存的修改，是否保存？", "「{0}」有未儲存的修改，是否儲存？", "“{0}” has unsaved changes. Save them?", "「{0}」に未保存の変更があります。保存しますか？"]),
+    ("save.ask.discard", ["放弃修改", "放棄修改", "Discard", "破棄"]),
+    ("save.ask.cancel", ["取消", "取消", "Cancel", "キャンセル"]),
+    ("save.ok", ["已保存", "已儲存", "Saved", "保存しました"]),
+    ("save.unsaved", ["有未保存的修改，请先保存", "有未儲存的修改，請先儲存", "You have unsaved changes. Save first.", "未保存の変更があります。先に保存してください。"]),
+    ("save.fail", ["保存失败：{0}", "儲存失敗：{0}", "Save failed: {0}", "保存に失敗しました：{0}"]),
+    ("fop.newDir", ["新建目录", "新增目錄", "New folder", "新規フォルダ"]),
+    ("fop.newFile", ["新建文件", "新增檔案", "New file", "新規ファイル"]),
+    ("fop.rename", ["重命名", "重新命名", "Rename", "名前の変更"]),
+    ("fop.delete", ["删除", "刪除", "Delete", "削除"]),
+    ("fop.ok", ["确定", "確定", "OK", "OK"]),
+    ("fop.invalid", ["名称不合法", "名稱不合法", "Invalid name", "名前が正しくありません"]),
+    ("fop.badExt", ["扩展名只能是：{0}", "副檔名只能是：{0}", "Extension must be one of: {0}", "拡張子は {0} のいずれかにしてください"]),
+    ("fop.exists", ["同名文件或目录已存在", "同名檔案或目錄已存在", "An item with this name already exists", "同名のファイルまたはフォルダが既にあります"]),
+    ("fop.fail", ["操作失败：{0}", "操作失敗：{0}", "Operation failed: {0}", "操作に失敗しました：{0}"]),
+    ("fop.delMsg", ["确定删除“{0}”？此操作不可恢复。", "確定刪除「{0}」？此操作無法復原。", "Delete “{0}”? This cannot be undone.", "「{0}」を削除しますか？この操作は元に戻せません。"]),
+    ("fop.delMsgDir", ["确定删除目录“{0}”及其中的全部内容？此操作不可恢复。", "確定刪除目錄「{0}」及其中的全部內容？此操作無法復原。", "Delete the folder “{0}” and everything in it? This cannot be undone.", "フォルダ「{0}」と中身をすべて削除しますか？この操作は元に戻せません。"]),
+    ("list.name", ["名称", "名稱", "Name", "名前"]),
+    ("list.type", ["类型", "類型", "Type", "種類"]),
+    ("crumb.copy", ["复制路径", "複製路徑", "Copy path", "パスをコピー"]),
+    ("crumb.copied", ["已复制", "已複製", "Copied", "コピーしました"]),
+    ("crumb.copyFail", ["复制失败", "複製失敗", "Copy failed", "コピーに失敗しました"]),
+    ("list.created", ["创建时间", "建立時間", "Created", "作成日時"]),
+    ("list.modified", ["修改时间", "修改時間", "Modified", "更新日時"]),
+    ("list.sortHint", ["点击排序（再次点击切换升序/降序）", "點擊排序（再次點擊切換升序/降序）", "Click to sort (click again to reverse)", "クリックで並べ替え（もう一度で逆順）"]),
+    ("list.noTime", ["—", "—", "—", "—"]),
+    ("list.size", ["大小 / 项目数", "大小 / 項目數", "Size / Items", "サイズ / 項目数"]),
+    ("list.up", ["返回上级", "返回上層", "Parent folder", "上の階層へ"]),
+    ("list.folder", ["文件夹", "資料夾", "Folder", "フォルダ"]),
+    ("list.file", ["文件", "檔案", "File", "ファイル"]),
+    ("list.items", ["{0} 项", "{0} 項", "{0} items", "{0} 項目"]),
+    ("list.empty", ["（空目录）", "（空目錄）", "(empty folder)", "（空のフォルダ）"]),
+    ("list.favEmpty", ["（暂无收藏：打开文档后点击右侧「☆ 收藏」）", "（尚無收藏：開啟文件後點擊右側「☆ 收藏」）", "(No favorites yet: open a document and click “☆ Favorite” on the right)", "（お気に入りはありません：ドキュメントを開き、右側の「☆ お気に入り」を押してください）"]),
+    ("list.recentEmpty", ["（暂无最近浏览）", "（尚無最近瀏覽）", "(No recent documents)", "（最近閲覧はありません）"]),
+    ("view.loading", ["加载中…", "載入中…", "Loading…", "読み込み中…"]),
+    ("view.unsupported", ["无法显示该文件。", "無法顯示此檔案。", "This file cannot be displayed.", "このファイルは表示できません。"]),
+    ("view.failed", ["无法打开", "無法開啟", "Cannot open", "開けません"]),
+    ("view.openErr", ["无法打开：{0}\n（文件已删除、移动，或不在当前索引范围内）", "無法開啟：{0}\n（檔案已刪除、移動，或不在目前索引範圍內）", "Cannot open: {0}\n(The file was deleted or moved, or is outside the index.)", "開けません：{0}\n（ファイルが削除・移動されたか、インデックスの範囲外です）"]),
+    ("view.innerErr", ["无法在查看器中打开：{0}\n（文件不在索引范围内：可能不在根目录下，或扩展名不在索引列表中）", "無法在檢視器中開啟：{0}\n（檔案不在索引範圍內：可能不在根目錄下，或副檔名不在索引清單中）", "Cannot open in the viewer: {0}\n(The file is outside the index: it may not be under a root folder, or its extension is not indexed.)", "ビューアで開けません：{0}\n（インデックスの範囲外です：ルートフォルダの外にあるか、拡張子が対象外です）"]),
+    ("meta", ["{0} 个文件 · {1} 个目录 · 已嵌入 {2} 个文本 · 索引于 {3}", "{0} 個檔案 · {1} 個目錄 · 已嵌入 {2} 個文字 · 索引於 {3}", "{0} files · {1} folders · {2} text files embedded · indexed {3}", "{0} 件のファイル · {1} 個のフォルダ · 埋め込み {2} 件 · インデックス {3}"]),
+    // ---- 设置窗口 ----
+    ("s.title", ["设置", "設定", "Settings", "設定"]),
+    ("s.roots", ["索引根目录", "索引根目錄", "Index folders", "インデックスフォルダ"]),
+    ("s.roots.add", ["+ 添加目录", "+ 新增目錄", "+ Add folder", "+ フォルダを追加"]),
+    ("s.roots.hint", ["最多 {0} 个。修改后将立即重新索引，并刷新主窗口。", "最多 {0} 個。修改後將立即重新索引，並重新整理主視窗。", "Up to {0}. Changes re-index immediately and refresh the main window.", "最大 {0} 件。変更後すぐに再インデックスし、メインウィンドウを更新します。"]),
+    ("s.pick", ["选择…", "選擇…", "Choose…", "選択…"]),
+    ("s.remove", ["移除此目录", "移除此目錄", "Remove this folder", "このフォルダを削除"]),
+    ("s.interval", ["定时检查间隔（分钟）", "定時檢查間隔（分鐘）", "Check interval (minutes)", "定期チェック間隔（分）"]),
+    ("s.interval.hint", ["最小 10 分钟。每次检查只比较文件指纹，有变化才重新索引。", "最少 10 分鐘。每次檢查只比對檔案指紋，有變化才重新索引。", "Minimum 10 minutes. Each check only compares file fingerprints and re-indexes on changes.", "最短 10 分。チェックではファイルの指紋のみ比較し、変更があった場合に再インデックスします。"]),
+    ("s.theme", ["主题", "主題", "Theme", "テーマ"]),
+    ("s.theme.auto", ["跟随系统", "跟隨系統", "System", "システムに従う"]),
+    ("s.theme.light", ["浅色", "淺色", "Light", "ライト"]),
+    ("s.theme.dark", ["深色", "深色", "Dark", "ダーク"]),
+    ("s.lang", ["界面语言", "介面語言", "Language", "表示言語"]),
+    ("s.lang.auto", ["跟随系统", "跟隨系統", "System", "システムに従う"]),
+    ("s.lang.hint", ["修改后立即生效。", "變更後立即生效。", "Takes effect immediately.", "変更後すぐに反映されます。"]),
+    ("s.maxsize", ["单文件嵌入内容上限（KB）", "單一檔案嵌入內容上限（KB）", "Max embedded size per file (KB)", "1ファイルの埋め込み上限（KB）"]),
+    ("s.maxsize.hint", ["超过该大小的文件只列出，不显示内容。", "超過此大小的檔案只列出，不顯示內容。", "Files larger than this are listed without content.", "このサイズを超えるファイルは一覧表示のみで、内容は表示しません。"]),
+    ("s.exts", ["索引的文件扩展名", "索引的檔案副檔名", "File extensions to index", "インデックスする拡張子"]),
+    ("s.exts.hint", ["逗号分隔，例如 md, html, txt。只有这些扩展名的文件会被索引。", "以逗號分隔，例如 md, html, txt。只有這些副檔名的檔案會被索引。", "Comma-separated, e.g. md, html, txt. Only files with these extensions are indexed.", "カンマ区切り（例: md, html, txt）。この拡張子のファイルだけをインデックスします。"]),
+    ("s.logdir", ["日志目录", "日誌目錄", "Log folder", "ログフォルダ"]),
+    ("s.logdir.hint", ["留空或填 system 使用系统默认日志目录。修改后立即写入新目录。", "留空或填 system 使用系統預設日誌目錄。變更後立即寫入新目錄。", "Leave empty or enter \"system\" for the default log folder. Changes apply immediately.", "空欄または system で既定のログフォルダを使用します。変更後すぐに新しいフォルダへ書き込みます。"]),
+    ("s.recent", ["最近浏览数量", "最近瀏覽數量", "Recent list size", "最近閲覧の件数"]),
+    ("s.recent.hint", ["超出数量时移除最早的记录（1–1000，默认 100）。", "超出數量時移除最早的紀錄（1–1000，預設 100）。", "When exceeded, the oldest entries are removed (1–1000, default 100).", "件数を超えると古い履歴から削除されます（1〜1000、既定 100）。"]),
+    ("s.cancel", ["取消", "取消", "Cancel", "キャンセル"]),
+    ("s.save", ["保存并应用", "儲存並套用", "Save and apply", "保存して適用"]),
+    ("s.saving", ["保存中…", "儲存中…", "Saving…", "保存中…"]),
+    // ---- 占位页、弹窗、托盘外的窗口文字 ----
+    ("placeholder", ["尚未设置索引根目录。<br>请点击右上角 ⚙ 设置，选择要索引的文件夹。", "尚未設定索引根目錄。<br>請點擊右上角 ⚙ 設定，選擇要索引的資料夾。", "No index folder is set.<br>Click ⚙ at the top right to choose the folders to index.", "インデックスするフォルダが未設定です。<br>右上の ⚙ から設定してください。"]),
+    ("dlg.startFail", ["启动失败：\n{0}", "啟動失敗：\n{0}", "Failed to start:\n{0}", "起動に失敗しました：\n{0}"]),
+    // ---- 文件提示（显示在内容区） ----
+    ("note.large", ["文件过大（{0} 字节，超过大小上限），未嵌入内容。", "檔案過大（{0} 位元組，超過大小上限），未嵌入內容。", "File too large ({0} bytes, above the size limit); content not embedded.", "ファイルが大きすぎます（{0} バイト、上限超過）。内容は埋め込みません。"]),
+    ("note.readFail", ["读取失败：{0}", "讀取失敗：{0}", "Read failed: {0}", "読み込みに失敗しました：{0}"]),
+    ("note.binary", ["二进制文件，不显示内容。", "二進位檔案，不顯示內容。", "Binary file; content not shown.", "バイナリファイルのため内容は表示しません。"]),
+    ("note.nonUtf8", ["非 UTF-8 编码文件，不显示内容。", "非 UTF-8 編碼檔案，不顯示內容。", "Not UTF-8 encoded; content not shown.", "UTF-8 ではないため内容は表示しません。"]),
+    // ---- 设置校验错误 ----
+    ("err.noRoot", ["请至少选择一个索引根目录", "請至少選擇一個索引根目錄", "Choose at least one index folder.", "インデックスするフォルダを1つ以上選択してください。"]),
+    ("err.rootMissing", ["根目录不存在或无法访问：{0}", "根目錄不存在或無法存取：{0}", "Folder not found or not accessible: {0}", "フォルダが存在しないか、アクセスできません：{0}"]),
+    ("err.rootNotDir", ["根目录不是目录：{0}", "根目錄不是資料夾：{0}", "Not a folder: {0}", "フォルダではありません：{0}"]),
+    ("err.rootsMax", ["索引根目录最多 {0} 个（当前 {1}）", "索引根目錄最多 {0} 個（目前 {1}）", "At most {0} index folders (currently {1}).", "インデックスフォルダは最大 {0} 件です（現在 {1} 件）。"]),
+    ("err.interval", ["索引间隔不能小于 {0} 分钟（当前 {1}）", "索引間隔不能小於 {0} 分鐘（目前 {1}）", "The interval must be at least {0} minutes (currently {1}).", "間隔は {0} 分以上にしてください（現在 {1} 分）。"]),
+    ("err.theme", ["主题只能是 auto / light / dark", "主題只能是 auto / light / dark", "Theme must be auto, light or dark.", "テーマは auto / light / dark のいずれかです。"]),
+    ("err.maxSize", ["单文件嵌入上限必须大于 0", "單一檔案嵌入上限必須大於 0", "The size limit must be greater than 0.", "上限は 0 より大きくしてください。"]),
+    ("err.recent", ["最近浏览数量必须在 1–{0} 之间（当前 {1}）", "最近瀏覽數量必須在 1–{0} 之間（目前 {1}）", "The recent list size must be between 1 and {0} (currently {1}).", "件数は 1〜{0} の範囲で指定してください（現在 {1}）。"]),
+    ("err.language", ["界面语言只能是 auto / zh-CN / zh-TW / en / ja", "介面語言只能是 auto / zh-CN / zh-TW / en / ja", "Language must be auto, zh-CN, zh-TW, en or ja.", "表示言語は auto / zh-CN / zh-TW / en / ja のいずれかです。"]),
+];
+
+/// 取得某语言的文本；找不到键时返回键本身
+pub fn tr(lang: Lang, key: &str) -> &'static str {
+    let idx = match lang {
+        Lang::ZhCn => 0,
+        Lang::ZhTw => 1,
+        Lang::En => 2,
+        Lang::Ja => 3,
+    };
+    STRINGS
+        .iter()
+        .find(|(k, _)| *k == key)
+        .map(|(_, v)| v[idx])
+        .unwrap_or_else(|| Box::leak(key.to_string().into_boxed_str()))
+}
+
+/// 取得文本并替换占位符 {0}、{1}…
+pub fn trf(lang: Lang, key: &str, args: &[&str]) -> String {
+    let mut s = tr(lang, key).to_string();
+    for (i, a) in args.iter().enumerate() {
+        s = s.replace(&format!("{{{i}}}"), a);
+    }
+    s
+}
+
+/// 某语言的全部文本（写入页面数据，供 JS 使用）
+pub fn table(lang: Lang) -> BTreeMap<&'static str, &'static str> {
+    STRINGS.iter().map(|(k, _)| (*k, tr(lang, k))).collect()
+}
+
+#[cfg(test)]
+mod locale_tests {
+    use super::*;
+
+    #[test]
+    fn supported_system_languages_are_used() {
+        assert_eq!(Lang::from_locale("zh-Hans-CN"), Lang::ZhCn);
+        assert_eq!(Lang::from_locale("zh-CN"), Lang::ZhCn);
+        assert_eq!(Lang::from_locale("zh"), Lang::ZhCn);
+        assert_eq!(Lang::from_locale("zh-SG"), Lang::ZhCn);
+        assert_eq!(Lang::from_locale("zh-Hant-TW"), Lang::ZhTw);
+        assert_eq!(Lang::from_locale("zh_TW"), Lang::ZhTw);
+        assert_eq!(Lang::from_locale("zh-HK"), Lang::ZhTw);
+        assert_eq!(Lang::from_locale("ja-JP"), Lang::Ja);
+        assert_eq!(Lang::from_locale("en-US"), Lang::En);
+        assert_eq!(Lang::from_locale("en_GB"), Lang::En);
+    }
+
+    #[test]
+    fn unsupported_system_languages_fall_back_to_english() {
+        assert_eq!(Lang::from_locale("fr-FR"), Lang::En);
+        assert_eq!(Lang::from_locale("de-DE"), Lang::En);
+        assert_eq!(Lang::from_locale("ko-KR"), Lang::En);
+        assert_eq!(Lang::from_locale("ru"), Lang::En);
+        assert_eq!(Lang::from_locale(""), Lang::En);
+        assert_eq!(Lang::from_locale("C"), Lang::En);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn maps_system_locales() {
+        assert_eq!(Lang::from_locale("zh-Hans-CN"), Lang::ZhCn);
+        assert_eq!(Lang::from_locale("zh_CN"), Lang::ZhCn);
+        assert_eq!(Lang::from_locale("zh-Hant-TW"), Lang::ZhTw);
+        assert_eq!(Lang::from_locale("zh-HK"), Lang::ZhTw);
+        assert_eq!(Lang::from_locale("ja-JP"), Lang::Ja);
+        assert_eq!(Lang::from_locale("en-US"), Lang::En);
+        assert_eq!(Lang::from_locale("fr-FR"), Lang::En);
+    }
+
+    #[test]
+    fn every_key_has_four_translations() {
+        for (k, v) in STRINGS {
+            assert!(v.iter().all(|s| !s.is_empty()), "empty translation for {k}");
+        }
+        assert_eq!(trf(Lang::En, "list.items", &["3"]), "3 items");
+        assert_eq!(trf(Lang::Ja, "list.items", &["3"]), "3 項目");
+    }
+}

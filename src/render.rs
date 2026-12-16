@@ -1,0 +1,111 @@
+use std::fs;
+
+use anyhow::{Context, Result};
+use serde_json::json;
+
+use crate::config::{Config, Theme};
+use crate::scan::{ensure_output_dir, Snapshot};
+
+const TEMPLATE: &str = include_str!("template.html");
+/// Mermaid 流程图库（MIT 许可，见 assets/mermaid.LICENSE）
+const MERMAID_JS: &str = include_str!("../assets/mermaid.min.js");
+const MERMAID_PLACEHOLDER: &str = "<!--__MERMAID__-->";
+const DATA_PLACEHOLDER: &str = "/*__DATA__*/null";
+
+/// 把 JSON 安全地嵌入 <script>：防止 </script>、<!-- 以及行分隔符破坏解析
+fn to_script_json(value: &serde_json::Value) -> Result<String> {
+    let s = serde_json::to_string(value)?;
+    Ok(s.replace("</", "<\\/")
+        .replace("<!--", "\\u003c!--")
+        .replace('\u{2028}', "\\u2028")
+        .replace('\u{2029}', "\\u2029"))
+}
+
+fn theme_str(theme: Theme) -> &'static str {
+    theme.as_str()
+}
+
+/// 渲染并原子写入输出 HTML（先写临时文件，再 rename）
+/// 组装页面数据（嵌入 <script> 的 DATA）
+fn page_json(
+    cfg: &Config,
+    tree: &crate::scan::Node,
+    files: &std::collections::BTreeMap<String, String>,
+    stats: Option<&crate::scan::Stats>,
+    generated: &str,
+    lazy: bool,
+) -> Result<String> {
+    let mut extensions: Vec<String> = cfg.extensions.iter().cloned().collect();
+    extensions.sort();
+    let data = json!({
+        "roots": cfg.roots.iter().map(|r| json!({"label": r.label, "path": root_for_js(&r.path)})).collect::<Vec<_>>(),
+        "lang": cfg.lang.code(),
+        "extensions": extensions,
+        "dateLocale": cfg.lang.date_locale(),
+        "i18n": crate::i18n::table(cfg.lang),
+        "theme": theme_str(cfg.theme),
+        "generated": generated,
+        "recentMax": cfg.recent_max,
+        "lazy": lazy,
+        "tree": tree,
+        "files": files,
+        "stats": stats,
+    });
+    to_script_json(&data)
+}
+
+/// 页面中的 Mermaid 脚本标签：只有文档里真的有 mermaid 代码块时才需要
+fn mermaid_tag(needed: bool) -> String {
+    if needed {
+        format!("<script>{MERMAID_JS}</script>")
+    } else {
+        String::new()
+    }
+}
+
+/// 渲染并原子写入输出 HTML（先写临时文件，再 rename）
+pub fn write_html(cfg: &Config, snap: &Snapshot, generated: &str) -> Result<()> {
+    let json = page_json(cfg, &snap.tree, &snap.files, Some(&snap.stats), generated, false)?;
+    let mut html = TEMPLATE.replacen(DATA_PLACEHOLDER, &json, 1);
+    // 只有文档里真的有 mermaid 代码块时才嵌入 Mermaid，避免其他页面变大
+    let needs_mermaid = snap
+        .files
+        .values()
+        .any(|text| text.lines().any(|l| l.trim_start().starts_with("```mermaid")));
+    html = html.replacen(MERMAID_PLACEHOLDER, &mermaid_tag(needs_mermaid), 1);
+
+    ensure_output_dir(cfg)?;
+    let tmp = cfg.output.with_extension("html.tmp");
+    fs::write(&tmp, html.as_bytes())
+        .with_context(|| format!("写入临时文件失败 {}", tmp.display()))?;
+    fs::rename(&tmp, &cfg.output)
+        .with_context(|| format!("替换输出文件失败 {}", cfg.output.display()))?;
+    Ok(())
+}
+
+/// GUI 使用的按层加载页面：只包含每个根目录的第一层，不嵌入正文。
+/// 目录的子节点与文件正文通过自定义协议按需读取。
+/// Mermaid 脚本通过协议加载（doc-reader://localhost/mermaid.js），不嵌入页面。
+pub fn app_html(cfg: &Config, generated: &str) -> Result<String> {
+    let tree = crate::scan::shallow_tree(cfg);
+    let files = std::collections::BTreeMap::new();
+    let json = page_json(cfg, &tree, &files, None, generated, true)?;
+    let html = TEMPLATE.replacen(DATA_PLACEHOLDER, &json, 1);
+    Ok(html.replacen(
+        MERMAID_PLACEHOLDER,
+        "<script src=\"doc-reader://localhost/mermaid.js\"></script>",
+        1,
+    ))
+}
+
+/// Mermaid 脚本内容（供 GUI 协议返回）
+pub fn mermaid_js() -> &'static str {
+    MERMAID_JS
+}
+
+/// 把根目录转换为前端可用的形式：统一使用 `/` 分隔符，
+/// Windows 盘符路径补前导 `/`（例如 `C:\a` -> `/C:/a`），便于拼接 file:// URL。
+fn root_for_js(root: &std::path::Path) -> String {
+    let s = root.to_string_lossy().replace('\\', "/");
+    if s.starts_with('/') { s } else { format!("/{s}") }
+}

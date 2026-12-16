@@ -1,0 +1,33 @@
+# explorer 配置示例（复制为 explorer.toml 后修改；命令行参数优先级更高）
+
+# 索引根目录（相对路径相对于本配置文件所在目录）。未设置时，UI 启动后会自动弹出设置窗口让你选择
+# 索引根目录，可以是单个路径，也可以是数组（最多 50 个）。同名目录会自动区分（如 "docs (2)"）
+# root = "../"
+# root = ["../TVO-10949", "../Mac"]
+
+# 输出 HTML，默认为第一个根目录下的 explorer.html
+# output = "explorer.html"
+
+# 定时检查是否需要重新索引的间隔（分钟），最小 10，默认 60
+interval-minutes = 60
+
+# 主题：auto（跟随系统，默认）/ light / dark
+theme = "auto"
+
+# 单文件嵌入内容上限（KB），超过则只列出不显示内容，默认 512
+max-size-kb = 512
+
+# 索引的文件扩展名（默认 md,htm,html,txt,csv）
+# extensions = ["md", "htm", "html", "txt", "csv"]
+
+# 额外排除的目录/文件名（默认已排除 .git .gitnexus node_modules target 等）
+# exclude = ["dist", "tmp"]
+
+# 日志目录（默认：应用所在目录）。写 "system" 使用系统默认日志目录
+# log-dir = "system"
+
+# 最近浏览保留的文档数量（默认 100，超出时移除最早的记录）
+# recent-max = 100
+
+# 界面语言：auto（跟随系统，默认）/ zh-CN（简体）/ zh-TW（繁体）/ en / ja
+# language = "auto"

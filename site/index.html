@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DocDesk — 文档浏览与管理 / Document browser and manager</title>
+<meta name="description" content="DocDesk：索引本地文件夹，渲染 Markdown 与 HTML 文档，直接编辑和管理文件。Index local folders, render Markdown and HTML, edit and manage files.">
+<style>
+:root{--bg:#ffffff;--fg:#1f2328;--sub:#57606a;--line:#d0d7de;--card:#f6f8fa;--accent:#0969da;--ok:#1a7f37}
+@media (prefers-color-scheme: dark){:root{--bg:#0d1117;--fg:#e6edf3;--sub:#9198a1;--line:#30363d;--card:#161b22;--accent:#4493f8;--ok:#3fb950}}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.7 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei","Noto Sans JP",sans-serif}
+a{color:var(--accent);text-decoration:none}
+a:hover{text-decoration:underline}
+.wrap{max-width:980px;margin:0 auto;padding:0 22px}
+header.top{border-bottom:1px solid var(--line)}
+header.top .wrap{display:flex;align-items:center;justify-content:space-between;height:56px}
+.brand{font-weight:700;font-size:18px;color:var(--fg)}
+nav a{margin-left:18px;color:var(--sub);font-size:14px}
+.lang{margin-left:18px;font:inherit;font-size:13px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--fg);padding:3px 8px}
+.hero{padding:64px 0 40px;text-align:center}
+.hero h1{font-size:44px;margin:0 0 12px;letter-spacing:.5px}
+.hero p{color:var(--sub);font-size:18px;margin:0 auto;max-width:640px}
+.btns{margin-top:28px;display:flex;gap:12px;justify-content:center;flex-wrap:wrap}
+.btn{display:inline-block;padding:10px 20px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--fg);font-weight:600}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn:hover{text-decoration:none;filter:brightness(1.05)}
+section{padding:36px 0}
+section h2{font-size:24px;margin:0 0 18px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px}
+.card{border:1px solid var(--line);border-radius:10px;padding:18px;background:var(--card)}
+.card h3{margin:0 0 6px;font-size:17px}
+.card p{margin:0;color:var(--sub);font-size:15px}
+.mock{border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--card);font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px}
+.mock .bar{padding:8px 12px;border-bottom:1px solid var(--line);color:var(--sub);display:flex;gap:8px;align-items:center}
+.mock .bar b{color:var(--fg)}
+.mock .cols{display:grid;grid-template-columns:220px 1fr}
+.mock .side{border-right:1px solid var(--line);padding:10px;color:var(--sub);line-height:1.9}
+.mock .main{padding:14px;color:var(--fg);line-height:1.7}
+.mock .main h4{margin:0 0 6px;font-size:15px}
+.mock .sel{background:var(--line);border-radius:4px;padding:0 4px}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line)}
+th{color:var(--sub);font-weight:600}
+code{font-family:ui-monospace,Menlo,Consolas,monospace;background:var(--card);border:1px solid var(--line);border-radius:4px;padding:1px 5px;font-size:14px}
+pre{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px;overflow:auto;font-size:14px}
+footer{border-top:1px solid var(--line);color:var(--sub);font-size:14px;padding:22px 0 40px}
+[data-lang]{display:none}
+html[data-current="zh"] [data-lang="zh"], html[data-current="en"] [data-lang="en"], html[data-current="ja"] [data-lang="ja"]{display:revert}
+span[data-lang],div[data-lang],p[data-lang],li[data-lang],td[data-lang],th[data-lang],h1[data-lang],h2[data-lang],h3[data-lang]{display:none}
+html[data-current="zh"] span[data-lang="zh"],html[data-current="en"] span[data-lang="en"],html[data-current="ja"] span[data-lang="ja"],
+html[data-current="zh"] div[data-lang="zh"],html[data-current="en"] div[data-lang="en"],html[data-current="ja"] div[data-lang="ja"],
+html[data-current="zh"] p[data-lang="zh"],html[data-current="en"] p[data-lang="en"],html[data-current="ja"] p[data-lang="ja"],
+html[data-current="zh"] li[data-lang="zh"],html[data-current="en"] li[data-lang="en"],html[data-current="ja"] li[data-lang="ja"],
+html[data-current="zh"] td[data-lang="zh"],html[data-current="en"] td[data-lang="en"],html[data-current="ja"] td[data-lang="ja"],
+html[data-current="zh"] th[data-lang="zh"],html[data-current="en"] th[data-lang="en"],html[data-current="ja"] th[data-lang="ja"],
+html[data-current="zh"] h1[data-lang="zh"],html[data-current="en"] h1[data-lang="en"],html[data-current="ja"] h1[data-lang="ja"],
+html[data-current="zh"] h2[data-lang="zh"],html[data-current="en"] h2[data-lang="en"],html[data-current="ja"] h2[data-lang="ja"],
+html[data-current="zh"] h3[data-lang="zh"],html[data-current="en"] h3[data-lang="en"],html[data-current="ja"] h3[data-lang="ja"]{display:revert}
+@media (max-width:640px){.hero h1{font-size:34px}.mock .cols{grid-template-columns:1fr}.mock .side{display:none}nav a{display:none}}
+</style>
+</head>
+<body data-current="zh">
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="#">DocDesk</a>
+    <nav>
+      <a href="#features" data-lang-link>功能</a>
+      <a href="#install">安装</a>
+      <a href="#usage">使用</a>
+      <a href="../README.md">README</a>
+    </nav>
+    <select class="lang" id="lang" aria-label="Language">
+      <option value="zh">简体中文</option>
+      <option value="en">English</option>
+      <option value="ja">日本語</option>
+    </select>
+  </div>
+</header>
+
+<main class="wrap">
+  <div class="hero">
+    <h1>DocDesk</h1>
+    <p data-lang="zh">索引你的文件夹，渲染 Markdown 与 HTML 文档，直接编辑和管理文件。收藏、最近浏览与设置都保存在本机。</p>
+    <p data-lang="en">Index your folders, render Markdown and HTML documents, and edit and manage files in place. Favorites, recent files and settings stay on your machine.</p>
+    <p data-lang="ja">フォルダを登録して、Markdown や HTML をそのまま表示・編集・管理できます。お気に入り、最近の閲覧、設定はすべてお使いのコンピュータに保存されます。</p>
+    <div class="btns">
+      <a class="btn primary" href="../../releases" data-lang="zh">下载</a>
+      <a class="btn primary" href="../../releases" data-lang="en">Download</a>
+      <a class="btn primary" href="../../releases" data-lang="ja">ダウンロード</a>
+      <a class="btn" href="../README.md" data-lang="zh">查看 README</a>
+      <a class="btn" href="../README.md" data-lang="en">Read the README</a>
+      <a class="btn" href="../README.md" data-lang="ja">README を見る</a>
+    </div>
+  </div>
+
+  <div class="mock" aria-hidden="true">
+    <div class="bar"><b>DocDesk</b> · <span>docs / TVO-10949 / draft / HLD.md</span></div>
+    <div class="cols">
+      <div class="side">
+        📁 docs<br>&nbsp;&nbsp;📁 TVO-10949<br>&nbsp;&nbsp;&nbsp;&nbsp;📁 draft<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;📄 <span class="sel">HLD.md</span><br>&nbsp;&nbsp;📁 Mac<br>📁 Commercial-DDEC
+      </div>
+      <div class="main">
+        <h4>High-Level Design</h4>
+        <div>Mermaid · Markdown · <span style="color:var(--ok)">✔</span></div>
+        <div style="color:var(--sub)">[ 渲染 ] [ 源码 ] [ 💾 ] [ ☆ ] [ ⤢ ] [ ⛶ ]</div>
+      </div>
+    </div>
+  </div>
+
+  <section id="features">
+    <h2 data-lang="zh">功能</h2><h2 data-lang="en">Features</h2><h2 data-lang="ja">機能</h2>
+    <div class="grid">
+      <div class="card"><h3 data-lang="zh">多目录索引</h3><h3 data-lang="en">Multiple folders</h3><h3 data-lang="ja">複数フォルダ</h3>
+        <p data-lang="zh">最多 50 个根目录，左侧目录树统一展示。</p><p data-lang="en">Up to 50 root folders in one tree.</p><p data-lang="ja">最大 50 のルートフォルダを一つのツリーで表示。</p></div>
+      <div class="card"><h3 data-lang="zh">按需加载</h3><h3 data-lang="en">Loads on demand</h3><h3 data-lang="ja">必要な時だけ読み込み</h3>
+        <p data-lang="zh">启动只读第一层，展开时再读取，大目录也能快速打开。</p><p data-lang="en">Only the first level loads at start; deeper levels load when opened.</p><p data-lang="ja">起動時は第1階層のみ読み込み、開いたときに下の階層を読み込みます。</p></div>
+      <div class="card"><h3 data-lang="zh">渲染与流程图</h3><h3 data-lang="en">Rendering and diagrams</h3><h3 data-lang="ja">表示と図</h3>
+        <p data-lang="zh">Markdown、HTML 直接预览，内置 Mermaid 流程图。</p><p data-lang="en">Preview Markdown and HTML, with built-in Mermaid diagrams.</p><p data-lang="ja">Markdown と HTML をプレビュー、Mermaid 図を内蔵。</p></div>
+      <div class="card"><h3 data-lang="zh">直接编辑</h3><h3 data-lang="en">Edit in place</h3><h3 data-lang="ja">その場で編集</h3>
+        <p data-lang="zh">源码模式下修改并 Ctrl/⌘+S 保存，未保存时切换会先提醒。</p><p data-lang="en">Edit source and save with Ctrl/⌘+S; unsaved changes prompt before you switch.</p><p data-lang="ja">ソース表示で編集し Ctrl/⌘+S で保存。未保存の変更は切り替え前に確認します。</p></div>
+      <div class="card"><h3 data-lang="zh">文件管理</h3><h3 data-lang="en">File management</h3><h3 data-lang="ja">ファイル管理</h3>
+        <p data-lang="zh">右键新建、重命名、删除，拖放移动文件和目录。</p><p data-lang="en">Create, rename, delete, and drag-and-drop to move files and folders.</p><p data-lang="ja">右クリックで作成・名前変更・削除、ドラッグ＆ドロップで移動。</p></div>
+      <div class="card"><h3 data-lang="zh">列表与排序</h3><h3 data-lang="en">Lists and sorting</h3><h3 data-lang="ja">一覧と並べ替え</h3>
+        <p data-lang="zh">列表或图标视图，可按名称、类型、大小、创建时间、修改时间排序。</p><p data-lang="en">List or icon view, sortable by name, type, size, created and modified time.</p><p data-lang="ja">リストまたはアイコン表示。名前、種類、サイズ、作成日時、更新日時で並べ替え。</p></div>
+      <div class="card"><h3 data-lang="zh">收藏与最近浏览</h3><h3 data-lang="en">Favorites and recent</h3><h3 data-lang="ja">お気に入りと最近</h3>
+        <p data-lang="zh">保存在本地数据库，更新应用不会丢失。</p><p data-lang="en">Stored in a local database that survives app updates.</p><p data-lang="ja">ローカルのデータベースに保存され、アプリの更新後も残ります。</p></div>
+      <div class="card"><h3 data-lang="zh">多语言与主题</h3><h3 data-lang="en">Languages and themes</h3><h3 data-lang="ja">言語とテーマ</h3>
+        <p data-lang="zh">简体、繁体、英文、日文；浅色、深色或跟随系统。</p><p data-lang="en">Simplified Chinese, Traditional Chinese, English, Japanese; light, dark, or system theme.</p><p data-lang="ja">簡体字中国語・繁体字中国語・英語・日本語。ライト、ダーク、システム連動。</p></div>
+    </div>
+  </section>
+
+  <section id="install">
+    <h2 data-lang="zh">安装</h2><h2 data-lang="en">Install</h2><h2 data-lang="ja">インストール</h2>
+    <p data-lang="zh">到 Releases 页面下载对应平台的安装包。macOS 解压后拖入「应用程序」。也可以从源码构建：</p>
+    <p data-lang="en">Download the package for your platform from the Releases page. On macOS, unzip and drag the app into Applications. Or build from source:</p>
+    <p data-lang="ja">Releases ページからお使いのプラットフォーム向けパッケージをダウンロードしてください。macOS は解凍して「アプリケーション」にドラッグします。ソースからビルドする場合:</p>
+    <pre>cargo build --release
+packaging/macos/make-app.sh target/release/explorer-ui dist 0.1.0   # macOS: dist/DocDesk.app</pre>
+  </section>
+
+  <section id="usage">
+    <h2 data-lang="zh">快捷键与数据</h2><h2 data-lang="en">Shortcuts and data</h2><h2 data-lang="ja">ショートカットとデータ</h2>
+    <table>
+      <tr><th data-lang="zh">操作</th><th data-lang="en">Action</th><th data-lang="ja">操作</th><th>Shortcut</th></tr>
+      <tr><td data-lang="zh">显示 / 隐藏目录树</td><td data-lang="en">Show / hide tree</td><td data-lang="ja">ツリーの表示 / 非表示</td><td><code>Ctrl/⌘ + B</code></td></tr>
+      <tr><td data-lang="zh">保存当前编辑</td><td data-lang="en">Save edits</td><td data-lang="ja">編集を保存</td><td><code>Ctrl/⌘ + S</code></td></tr>
+      <tr><td data-lang="zh">退出全屏或最大化</td><td data-lang="en">Exit full screen or maximize</td><td data-lang="ja">全画面・最大化を終了</td><td><code>Esc</code></td></tr>
+    </table>
+    <p data-lang="zh">设置、收藏与最近浏览保存在用户数据目录（macOS：<code>~/Library/Application Support/DocDesk/</code>），更新或重装应用不会清除。</p>
+    <p data-lang="en">Settings, favorites and recent files are stored in your user data folder (macOS: <code>~/Library/Application Support/DocDesk/</code>). Updating or reinstalling the app does not remove them.</p>
+    <p data-lang="ja">設定・お気に入り・最近の閲覧はユーザーデータフォルダに保存されます（macOS: <code>~/Library/Application Support/DocDesk/</code>）。アプリの更新や再インストールでは削除されません。</p>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span data-lang="zh">DocDesk 使用 Rust 编写，界面内置 Mermaid（MIT 许可证）。</span>
+    <span data-lang="en">DocDesk is written in Rust and bundles Mermaid (MIT license).</span>
+    <span data-lang="ja">DocDesk は Rust で書かれており、Mermaid（MIT ライセンス）を同梱しています。</span>
+  </div>
+</footer>
+
+<script>
+(function () {
+  // 根据浏览器语言选择默认语言；用户选择后记住
+  const saved = localStorage.getItem("docdesk-site-lang");
+  const nav = (navigator.language || "en").toLowerCase();
+  const guess = nav.startsWith("zh") ? "zh" : nav.startsWith("ja") ? "ja" : "en";
+  const set = (l) => {
+    document.body.dataset.current = l;
+    document.documentElement.lang = l === "zh" ? "zh-CN" : l === "ja" ? "ja" : "en";
+    document.getElementById("lang").value = l;
+  };
+  set(saved || guess);
+  document.getElementById("lang").addEventListener("change", (e) => {
+    localStorage.setItem("docdesk-site-lang", e.target.value);
+    set(e.target.value);
+  });
+})();
+</script>
+</body>
+</html>

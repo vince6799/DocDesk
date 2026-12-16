@@ -1,0 +1,1677 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DocDesk</title>
+<!--__MERMAID__-->
+<style>
+:root{
+  --bg:#ffffff; --fg:#1f2328; --muted:#8c959f; --sub:#57606a;
+  --border:#d0d7de; --border-soft:#eef0f2; --header:#f6f8fa; --side:#fbfcfd;
+  --hover:#eaeef2; --active:#ddf4ff; --row-hover:#f3f6f9; --link:#0969da;
+  --code-bg:#f0f2f4; --pre-bg:#f6f8fa; --line-no:#afb8c1; --btn-hover:#f3f4f6;
+  --accent:#0969da; --accent-fg:#ffffff; --scheme:light;
+}
+:root[data-theme="dark"]{
+  --bg:#0d1117; --fg:#e6edf3; --muted:#7d8590; --sub:#9198a1;
+  --border:#30363d; --border-soft:#21262d; --header:#161b22; --side:#12171e;
+  --hover:#1f2630; --active:#15314f; --row-hover:#1a2029; --link:#58a6ff;
+  --code-bg:#262c36; --pre-bg:#161b22; --line-no:#484f58; --btn-hover:#262c36;
+  --accent:#1f6feb; --accent-fg:#ffffff; --scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{display:flex;flex-direction:column;font:13px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;color:var(--fg);background:var(--bg);color-scheme:var(--scheme)}
+button{font:inherit;padding:3px 10px;border:1px solid var(--border);border-radius:6px;background:var(--bg);color:var(--fg);cursor:pointer;white-space:nowrap}
+button:hover{background:var(--btn-hover)}
+button.on{background:var(--accent);border-color:var(--accent);color:var(--accent-fg)}
+header{display:flex;align-items:center;gap:8px;padding:6px 10px;border-bottom:1px solid var(--border);background:var(--header)}
+#crumb{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-family:ui-monospace,Menlo,Consolas,monospace;color:var(--sub)}
+#crumb a{color:var(--link);cursor:pointer;text-decoration:none}
+#crumb a:hover{text-decoration:underline}
+/* 内容区路径前的复制按钮（仅图标）：成功绿色对勾，失败红色叉号 */
+#viewer-head .copy-path{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;margin-right:8px;padding:0;vertical-align:middle;border:1px solid var(--border);border-radius:4px;background:var(--input);color:var(--sub);cursor:pointer}
+#viewer-head .copy-path:hover{color:var(--fg);border-color:var(--accent)}
+#viewer-head .copy-path.ok{color:#1a7f37;border-color:#1a7f37}
+#viewer-head .copy-path.fail{color:#cf222e;border-color:#cf222e}
+#meta{color:var(--muted);font-size:12px;white-space:nowrap}
+#main{flex:1;display:flex;min-height:0}
+#sidebar{width:var(--side-w,280px);flex-shrink:0;overflow:hidden;border-right:1px solid var(--border);background:var(--side);transition:width .2s ease}
+/* 左侧宽度拖动条：位于目录栏与内容区之间；拖动时关闭过渡动画 */
+#sidebar-grip{width:6px;flex-shrink:0;cursor:col-resize;margin:0 -3px;position:relative;z-index:2}
+#sidebar-grip:hover,body.resizing-side #sidebar-grip{background:var(--border)}
+#sidebar.collapsed + #sidebar-grip{display:none}
+body.resizing-side #sidebar{transition:none}
+body.resizing-side,body.resizing-side *{cursor:col-resize !important;user-select:none}
+#sidebar.collapsed{width:0;border-right:none}
+#tree{width:100%;height:100%;overflow:auto;padding:6px 0}
+.row{display:flex;align-items:center;gap:4px;padding:2px 8px;cursor:pointer;white-space:nowrap;user-select:none}
+.row:hover{background:var(--hover)}
+.row.active{background:var(--active)}
+.caret{display:inline-block;width:12px;text-align:center;color:var(--sub);font-size:10px}
+.name{overflow:hidden;text-overflow:ellipsis}
+#right{flex:1;min-width:0;display:flex;flex-direction:column}
+#filelist{height:40%;min-height:80px;overflow:auto;flex-shrink:0}
+/* 文件列表工具栏：列表/图标切换、隐藏文件列表 */
+#list-bar{display:flex;align-items:center;gap:8px;padding:4px 10px;border-bottom:1px solid var(--border-soft);background:var(--header);flex-shrink:0}
+#list-bar .seg{display:inline-flex}
+#list-bar .seg button{border-radius:0;margin-left:-1px}
+#list-bar .seg button:first-child{border-radius:6px 0 0 6px}
+#list-bar .seg button:last-child{border-radius:0 6px 6px 0}
+#list-bar .seg button.on{background:var(--accent);border-color:var(--accent);color:#fff}
+body.list-hidden #list-bar,body.list-hidden #filelist,body.list-hidden #splitter{display:none}
+/* 图标模式 */
+#filelist.icons{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));grid-auto-rows:max-content;gap:8px;padding:10px;align-content:start}
+#filelist.icons .card{display:flex;flex-direction:column;align-items:center;gap:6px;padding:10px 6px;border-radius:8px;cursor:pointer;text-align:center;overflow:hidden}
+#filelist.icons .card:hover{background:var(--border-soft)}
+#filelist.icons .card.active{background:var(--border-soft);outline:1px solid var(--accent)}
+#filelist.icons .card .ico{font-size:34px;line-height:1}
+#filelist.icons .card .nm{width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}
+#filelist.icons .card .sub{color:var(--muted);font-size:11px}
+/* 列表表头排序；时间列不换行 */
+#filelist th.sortable{cursor:pointer;user-select:none;white-space:nowrap}
+#filelist th.sortable:hover{color:var(--fg)}
+#filelist th.num{text-align:right}
+#filelist td.time{white-space:nowrap}
+/* 上下分隔条：拖动可调整文件列表与内容区的高度 */
+#splitter{height:6px;flex-shrink:0;cursor:row-resize;background:var(--border);position:relative;user-select:none}
+#splitter:hover,body.resizing #splitter{background:var(--accent)}
+#splitter::after{content:"";position:absolute;left:50%;top:2px;width:32px;height:2px;margin-left:-16px;border-radius:1px;background:var(--sub);opacity:.6}
+body.resizing{cursor:row-resize;user-select:none}
+body.resizing #body iframe{pointer-events:none}
+table{width:100%;border-collapse:collapse}
+th,td{padding:3px 10px;text-align:left;border-bottom:1px solid var(--border-soft);white-space:nowrap}
+th{position:sticky;top:0;background:var(--header);font-weight:600;color:var(--sub)}
+tbody tr{cursor:pointer}
+tbody tr:hover{background:var(--row-hover)}
+tbody tr.active{background:var(--active)}
+td.num{text-align:right;color:var(--sub);font-variant-numeric:tabular-nums}
+td.dim{color:var(--muted)}
+#viewer{flex:1;min-height:0;display:flex;flex-direction:column}
+#viewer-bar{display:flex;align-items:center;gap:8px;padding:4px 10px;border-bottom:1px solid var(--border-soft);background:var(--header)}
+#viewer-head{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-family:ui-monospace,Menlo,Consolas,monospace;color:var(--sub)}
+#viewer-tools{display:flex;gap:4px}
+#viewer-tools.hidden{display:none}
+#body{flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden}
+#content{flex:1;margin:0;overflow:auto;padding:10px 14px;font:12px/1.55 ui-monospace,Menlo,Consolas,monospace;white-space:pre;tab-size:4}
+.hint{color:var(--muted);padding:24px;font-size:13px}
+.ln{display:inline-block;min-width:3em;margin-right:12px;text-align:right;color:var(--line-no);user-select:none}
+#rendered{flex:1;overflow:auto;padding:20px 28px;font-size:14px;line-height:1.7;color:var(--fg);word-wrap:break-word}
+#rendered>*:first-child{margin-top:0}
+#rendered h1,#rendered h2{border-bottom:1px solid var(--border);padding-bottom:.3em}
+#rendered h1,#rendered h2,#rendered h3,#rendered h4{margin:1.2em 0 .6em;font-weight:600;line-height:1.25}
+#rendered h1{font-size:1.9em}#rendered h2{font-size:1.5em}#rendered h3{font-size:1.25em}
+#rendered p,#rendered ul,#rendered ol,#rendered blockquote,#rendered pre,#rendered table{margin:0 0 1em}
+#rendered ul,#rendered ol{padding-left:2em}
+#rendered code{font:12px ui-monospace,Menlo,Consolas,monospace;background:var(--code-bg);padding:.15em .4em;border-radius:4px}
+#rendered pre.mermaid{background:none;text-align:center;overflow:auto;white-space:pre}
+#rendered pre.code{background:var(--pre-bg);padding:12px 14px;border-radius:6px;overflow:auto;white-space:pre}
+#rendered pre.code code{background:none;padding:0}
+#rendered blockquote{color:var(--sub);border-left:.25em solid var(--border);padding:0 1em;margin-left:0}
+#rendered table{border-collapse:collapse;display:block;overflow:auto}
+#rendered th,#rendered td{border:1px solid var(--border);padding:6px 12px;white-space:normal}
+#rendered th{background:var(--header);position:static}
+#rendered img{max-width:100%}
+/* 源码编辑（仅 UI 应用中的可渲染文件） */
+#editor{flex:1;width:100%;min-height:100%;box-sizing:border-box;margin:0;padding:10px 14px;border:0;outline:none;resize:none;background:var(--bg);color:var(--fg);font:13px/1.5 ui-monospace,Menlo,Consolas,monospace;white-space:pre;tab-size:4}
+#save-btn{background:var(--accent);border-color:var(--accent);color:#fff}
+#save-btn.hidden{display:none}
+#save-status{font-size:12px;color:var(--sub);white-space:nowrap}
+.modal-ov{position:fixed;inset:0;background:rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center;z-index:2000}
+.modal-ov .box{background:var(--bg);color:var(--fg);border:1px solid var(--border);border-radius:10px;padding:18px 20px;min-width:300px;max-width:460px;box-shadow:0 8px 30px rgba(0,0,0,.35)}
+.modal-ov h3{margin:0 0 8px;font-size:15px}
+.modal-ov p{margin:0 0 16px;color:var(--sub);word-break:break-all;font-size:13px}
+.modal-ov .btns{display:flex;gap:8px;justify-content:flex-end}
+.modal-ov button{height:32px;padding:0 14px;border-radius:6px;border:1px solid var(--border);background:var(--input);color:var(--fg);cursor:pointer}
+.modal-ov button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.modal-ov button.danger{background:#cf222e;border-color:#cf222e;color:#fff}
+.modal-ov .dlg-input{width:100%;height:32px;box-sizing:border-box;padding:0 10px;margin-bottom:6px;border:1px solid var(--border);border-radius:6px;background:var(--input);color:var(--fg);font:inherit;outline:none}
+.modal-ov .dlg-input:focus{border-color:var(--accent)}
+.modal-ov .dlg-err{color:#cf222e;font-size:12px;min-height:16px;margin:0 0 8px}
+/* 右键菜单 */
+.ctx-menu{position:fixed;z-index:2100;min-width:160px;background:var(--bg);border:1px solid var(--border);border-radius:8px;box-shadow:0 6px 24px rgba(0,0,0,.25);padding:4px 0}
+.ctx-item{padding:6px 14px;cursor:pointer;font-size:13px;white-space:nowrap}
+.ctx-item:hover{background:var(--border-soft)}
+.ctx-item.danger{color:#cf222e}
+.ctx-sep{height:1px;background:var(--border-soft);margin:4px 0}
+/* 拖动时的放置提示 */
+.drop-hint{outline:2px dashed var(--accent);outline-offset:-2px}
+#save-status.err{color:#cf222e}
+#rendered a{color:var(--link)}
+#rendered hr{border:0;border-top:1px solid var(--border);margin:1.5em 0}
+#preview{flex:1;width:100%;height:100%;border:0;background:#fff}
+/* 左侧：标签栏 + 目录树 / 文档列表 */
+#sidebar{display:flex;flex-direction:column}
+#tree{height:auto;flex:1;min-height:0;overflow:auto;padding:6px 0}
+#doclist{flex:1;min-height:0;overflow:auto;width:100%;padding-bottom:6px}
+#doclist td{white-space:normal}
+#doclist .doc-title{font-size:13px}
+/* 标签栏：目录 / 最近浏览 / 收藏 */
+#tabs{display:flex;gap:2px;padding:4px 6px 0;border-bottom:1px solid var(--border);background:var(--header);flex-shrink:0}
+#tabs .tab{border:none;border-radius:0;border-bottom:2px solid transparent;background:transparent;padding:4px 12px;color:var(--sub)}
+#tabs .tab:hover{background:transparent;color:var(--fg)}
+#tabs .tab.on{color:var(--fg);border-bottom-color:var(--accent);background:transparent;font-weight:600}
+#tabs .tab span{font-size:11px;color:var(--muted);margin-left:2px}
+#fav.on{background:#f0b400;border-color:#f0b400;color:#fff}
+#fav.hidden{display:none}
+body.max #tabs,body.fs #tabs{display:none}
+.doc-path{color:var(--muted);font-size:12px}
+.row-del{border:none;background:transparent;color:var(--muted);padding:0 6px;font-size:14px}
+.row-del:hover{color:var(--fg);background:transparent}
+/* 全屏：只显示内容区域；顶部提示按钮在鼠标移到顶部时出现 */
+#fs-exit{display:none;position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:1000;padding:6px 16px;border-radius:8px;border:1px solid var(--border);background:var(--header);color:var(--fg);cursor:pointer;box-shadow:0 2px 10px rgba(0,0,0,.3);white-space:nowrap}
+#fs-exit.show{display:block}
+body.fs header,body.fs #viewer-bar,body.fs #sidebar,body.fs #sidebar-grip,body.fs #list-bar,body.fs #filelist,body.fs #splitter{display:none}
+/* 最大化内容区：隐藏顶部区域、左侧目录树与文件列表，只显示内容区域 */
+body.max header,body.max #sidebar,body.max #sidebar-grip,body.max #list-bar,body.max #filelist,body.max #splitter{display:none}
+</style>
+</head>
+<body>
+<header>
+  <button id="toggle" data-i18n-title="toggle.title">☰</button>
+  <div id="crumb"></div>
+  <span id="meta"></span>
+</header>
+<div id="main">
+  <aside id="sidebar">
+    <div id="tabs">
+      <button class="tab on" data-tab="dir"><span data-i18n="tab.dir">目录</span></button>
+      <button class="tab" data-tab="recent"><span data-i18n="tab.recent">最近浏览</span><span id="cnt-recent"></span></button>
+      <button class="tab" data-tab="fav"><span data-i18n="tab.fav">收藏</span><span id="cnt-fav"></span></button>
+    </div>
+    <div id="tree"></div>
+    <div id="doclist"></div>
+  </aside>
+  <div id="sidebar-grip" data-i18n-title="sidebar.resize" title="拖动调整目录宽度"></div>
+  <section id="right">
+    <div id="list-bar">
+      <div class="seg">
+        <button id="view-list" data-i18n="list.view.list">列表</button>
+        <button id="view-icon" data-i18n="list.view.icon">图标</button>
+      </div>
+    </div>
+    <div id="filelist"></div>
+    <div id="splitter" data-i18n-title="splitter.title"></div>
+    <div id="viewer">
+      <div id="viewer-bar">
+        <div id="viewer-head" data-i18n="viewer.none">未选择文件</div>
+        <button id="list-toggle" type="button">▲ 收起文件列表</button>
+        <div id="viewer-tools">
+          <button id="mode-render" data-i18n-title="mode.render.title">👁</button>
+          <button id="mode-source" data-i18n-title="mode.source.title">&lt;/&gt;</button>
+        </div>
+        <span id="save-status"></span>
+        <button id="save-btn" class="hidden" type="button" data-i18n-title="save.title">💾</button>
+        <button id="fav" data-i18n-title="fav.add.title">☆</button>
+        <button id="max" data-i18n-title="max.title">⤢</button>
+        <button id="fullscreen" data-i18n-title="fs.title">⛶</button>
+      </div>
+      <button id="fs-exit" type="button" data-i18n="fs.exit">按 Esc 退出全屏 ✕</button>
+      <div id="body"><div class="hint" data-i18n="hint.select">在左侧或上方列表中选择一个文件查看内容。</div></div>
+    </div>
+  </section>
+</div>
+
+<script>
+const DATA = /*__DATA__*/null;
+
+// ---- 主题：config 中的 theme 为 auto（跟随系统）/ light / dark ----
+const THEME = DATA.theme || "auto";
+const systemDark = window.matchMedia("(prefers-color-scheme: dark)");
+function applyTheme() {
+  const dark = THEME === "dark" || (THEME === "auto" && systemDark.matches);
+  document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
+}
+applyTheme();
+if (THEME === "auto") systemDark.addEventListener("change", applyTheme);
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+const fmtSize = (n) => {
+  if (n == null) return "";
+  const u = ["B", "KB", "MB", "GB"]; let i = 0, v = n;
+  while (v >= 1024 && i < u.length - 1) { v /= 1024; i++; }
+  return (i === 0 ? v : v.toFixed(1)) + " " + u[i];
+};
+const countItems = (n) => (n.children || []).length;
+const extOf = (name) => { const m = /\.([^.]+)$/.exec(name); return m ? m[1].toLowerCase() : ""; };
+const RENDERABLE = { md: "md", markdown: "md", html: "html", htm: "html" };
+
+// ---- 多语言：文本来自 Rust 端的翻译表（DATA.i18n），占位符 {0}、{1}… ----
+const I18N = DATA.i18n || {};
+const DATE_LOCALE = DATA.dateLocale || "en-US";
+const T = (k, ...a) => (I18N[k] !== undefined ? I18N[k] : k).replace(/\{(\d+)\}/g, (m, i) => (a[i] !== undefined ? a[i] : m));
+document.documentElement.lang = DATA.lang || "en";
+function applyStaticI18n() {
+  document.querySelectorAll("[data-i18n]").forEach((e) => { e.textContent = T(e.dataset.i18n); });
+  document.querySelectorAll("[data-i18n-title]").forEach((e) => { e.title = T(e.dataset.i18nTitle); });
+}
+applyStaticI18n();
+
+// 根目录：路径键的第一段是根目录的标签（label），标签 -> 绝对路径
+const ROOTS = new Map((DATA.roots || []).map((r) => [r.label, r.path]));
+// 页面路径（标签/相对路径）→ 系统中的完整路径（Windows 使用反斜杠，去掉 /C:/ 中多余的前导 /）
+function absPath(path) {
+  const parts = path.split("/");
+  const root = ROOTS.get(parts.shift());
+  if (root === undefined) return path;
+  if (/^\/[A-Za-z]:/.test(root)) return [root.slice(1).replace(/\//g, "\\"), ...parts].join("\\");
+  return [root.replace(/\/+$/, ""), ...parts].join("/");
+}
+// 图标（内联 SVG，颜色跟随 currentColor）
+const ICONS = {
+  copy: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>',
+  ok: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="5 12 10 17 19 7"/></svg>',
+  fail: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>',
+};
+// 内容区路径前的复制按钮：点击复制完整路径，1.5 秒后恢复为复制图标
+function copyPathButton(f) {
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "copy-path";
+  btn.title = T("crumb.copy");
+  btn.innerHTML = ICONS.copy;
+  btn.onclick = async (e) => {
+    e.stopPropagation();
+    const ok = await copyText(absPath(f.path));
+    btn.innerHTML = ok ? ICONS.ok : ICONS.fail;
+    btn.classList.toggle("ok", ok);
+    btn.classList.toggle("fail", !ok);
+    btn.title = ok ? T("crumb.copied") : T("crumb.copyFail");
+    setTimeout(() => {
+      btn.innerHTML = ICONS.copy;
+      btn.classList.remove("ok", "fail");
+      btn.title = T("crumb.copy");
+    }, 1500);
+  };
+  return btn;
+}
+// 复制文本：优先使用剪贴板接口，不可用时退回到 execCommand
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); return true; } catch (e) { /* 退回到下面的方式 */ }
+  const ta = document.createElement("textarea");
+  ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
+  document.body.appendChild(ta); ta.select();
+  const ok = document.execCommand("copy");
+  ta.remove();
+  return ok;
+}
+const MULTI_ROOT = DATA.tree.name === "";   // 多个根目录时顶层为虚拟节点
+// 文件 URL 基准：用于解析 Markdown 中的相对链接/图片，以及 HTML 的 <base>
+const rootUrl = (label) => "file://" + ROOTS.get(label).split("/").map(encodeURIComponent).join("/") + "/";
+const fileDirUrl = (path) => {
+  const parts = path.split("/");
+  const label = parts.shift();
+  const rel = parts.join("/");
+  const i = rel.lastIndexOf("/");
+  const dir = i < 0 ? "" : rel.slice(0, i + 1);
+  const base = ROOTS.has(label) ? rootUrl(label) : "file:///";
+  return new URL(dir.split("/").map(encodeURIComponent).join("/"), base).href;
+};
+let MD_BASE = DATA.roots.length ? rootUrl(DATA.roots[0].label) : "file:///";
+const resolveUrl = (u) => {
+  if (/^(javascript|vbscript):/i.test(u)) return "#";
+  try { return new URL(u, MD_BASE).href; } catch (e) { return u; }
+};
+
+// ---- Markdown 渲染（轻量实现，无外部依赖；所有原文先转义，避免注入） ----
+function inline(src) {
+  const codes = [];
+  let s = src.replace(/`([^`]+)`/g, (_, c) => { codes.push(c); return "\u0000" + (codes.length - 1) + "\u0000"; });
+  s = esc(s);
+  s = s.replace(/!\[([^\]]*)\]\((?:&lt;(.+?)&gt;|([^)\s]+))\)/g, (_, alt, a, b) => {
+    const u = a ?? b;
+    return `<img alt="${alt}" src="${esc(resolveUrl(u))}">`;
+  });
+  s = s.replace(/\[([^\]]+)\]\((?:&lt;(.+?)&gt;|([^)\s]+))\)/g, (_, t, a, b) => {
+    const u = a ?? b;
+    if (u.startsWith("#")) return `<a href="#" data-anchor="${esc(u.slice(1))}">${t}</a>`;
+    return `<a href="${esc(resolveUrl(u))}" class="doc-link">${t}</a>`;
+  });
+  s = s.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+       .replace(/__([^_]+)__/g, "<strong>$1</strong>")
+       .replace(/~~([^~]+)~~/g, "<del>$1</del>")
+       .replace(/(^|[^*\w])\*([^*\s][^*]*)\*(?!\w)/g, "$1<em>$2</em>")
+       .replace(/(^|[^_\w])_([^_\s][^_]*)_(?!\w)/g, "$1<em>$2</em>");
+  return s.replace(/\u0000(\d+)\u0000/g, (_, i) => "<code>" + esc(codes[i]) + "</code>");
+}
+
+// 标题锚点：与 GitHub 的 slug 规则一致（小写、去标点、空白转 -），重复标题追加 -1、-2…
+let HEADING_IDS = new Map();
+function uniqueId(text) {
+  const base = text.replace(/[*`~]/g, "").trim().toLowerCase()
+    .replace(/[^\p{L}\p{N}\s_-]/gu, "").replace(/\s/g, "-") || "section";
+  const n = HEADING_IDS.get(base) || 0;
+  HEADING_IDS.set(base, n + 1);
+  return n === 0 ? base : `${base}-${n}`;
+}
+
+// 列表：每个列表项的续行（缩进更深的内容：代码块、段落、子列表）归入该列表项，
+// 去掉列表标记的缩进后按普通 Markdown 递归渲染
+function renderMdList(lines, start) {
+  const ITEM = /^(\s*)([-*+]|\d+\.)\s+(.*)$/;
+  const first = ITEM.exec(lines[start]);
+  const baseIndent = first[1].length;
+  const tag = /\d+\./.test(first[2]) ? "ol" : "ul";
+  const indentOf = (l) => l.length - l.replace(/^\s+/, "").length;
+  const blank = (l) => /^\s*$/.test(l);
+  let html = `<${tag}>`;
+  let i = start;
+  while (i < lines.length) {
+    const m = ITEM.exec(lines[i]);
+    if (!m || m[1].length !== baseIndent) break;
+    const prefix = lines[i].match(/^\s*([-*+]|\d+\.)\s+/)[0].length;
+    i++;
+    // 收集续行：空行或缩进比列表标记更深的行；代码围栏内的内容不受缩进限制
+    const body = [];
+    let inFence = false;
+    while (i < lines.length) {
+      const l = lines[i];
+      if (/^\s*```/.test(l)) inFence = !inFence;
+      if (!inFence && !blank(l) && indentOf(l) <= baseIndent) break;
+      body.push(l); i++;
+    }
+    let back = 0;
+    while (body.length && blank(body[body.length - 1])) { body.pop(); back++; }
+    i -= back;
+    const inner = body
+      .map((l) => l.replace(new RegExp("^\\s{0," + prefix + "}"), ""))
+      .join("\n");
+    html += `<li>${inline(m[3])}${inner.trim() ? renderMarkdown(inner) : ""}</li>`;
+  }
+  return { html: html + `</${tag}>`, i };
+}
+
+function renderMarkdown(src) {
+  const lines = src.replace(/\r\n?/g, "\n").split("\n");
+  const out = [];
+  const splitRow = (r) => r.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((x) => x.trim());
+  const LIST_RE = /^\s*([-*+]|\d+\.)\s+/;
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i];
+    // 代码围栏：允许带缩进（如列表项内的代码块），内容去掉对应的缩进
+    let m = /^(\s*)```\s*([\w+-]*)/.exec(line);
+    if (m) {
+      const ind = m[1].length;
+      const code = []; i++;
+      while (i < lines.length && !/^\s*```\s*$/.test(lines[i])) {
+        code.push(lines[i].replace(new RegExp("^\\s{0," + ind + "}"), "")); i++;
+      }
+      i++;
+      if (m[2] === "mermaid") {
+        // 流程图：交给 Mermaid 渲染（见 renderMermaid）
+        out.push(`<pre class="mermaid">${esc(code.join("\n"))}</pre>`);
+      } else {
+        out.push(`<pre class="code"><code>${esc(code.join("\n"))}</code></pre>`);
+      }
+      continue;
+    }
+    if (/^\s*$/.test(line)) { i++; continue; }
+    m = /^(#{1,6})\s+(.*)$/.exec(line);
+    if (m) { const n = m[1].length; out.push(`<h${n} id="${esc(uniqueId(m[2]))}">${inline(m[2])}</h${n}>`); i++; continue; }
+    if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(line)) { out.push("<hr>"); i++; continue; }
+    if (/^>/.test(line)) {
+      const q = [];
+      while (i < lines.length && /^>/.test(lines[i])) { q.push(lines[i].replace(/^>\s?/, "")); i++; }
+      out.push(`<blockquote>${renderMarkdown(q.join("\n"))}</blockquote>`);
+      continue;
+    }
+    if (line.includes("|") && i + 1 < lines.length && /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)+\|?\s*$/.test(lines[i + 1])) {
+      const head = splitRow(line); i += 2;
+      const rows = [];
+      while (i < lines.length && lines[i].includes("|") && !/^\s*$/.test(lines[i])) { rows.push(splitRow(lines[i])); i++; }
+      out.push("<table><thead><tr>" + head.map((c) => `<th>${inline(c)}</th>`).join("") + "</tr></thead><tbody>" +
+        rows.map((r) => "<tr>" + r.map((c) => `<td>${inline(c)}</td>`).join("") + "</tr>").join("") + "</tbody></table>");
+      continue;
+    }
+    if (LIST_RE.test(line)) {
+      const r = renderMdList(lines, i);
+      out.push(r.html); i = r.i;
+      continue;
+    }
+    const para = [];
+    while (i < lines.length && !/^\s*$/.test(lines[i]) && !/^(```|#{1,6}\s|>)/.test(lines[i]) && !LIST_RE.test(lines[i])) {
+      para.push(lines[i]); i++;
+    }
+    if (!para.length) { para.push(lines[i]); i++; }   // 兜底，防止死循环
+    out.push(`<p>${inline(para.join(" "))}</p>`);
+  }
+  return out.join("\n");
+}
+
+// ---- Mermaid 流程图：仅当页面嵌入了 Mermaid 时生效；主题跟随界面的浅色/深色设置 ----
+async function renderMermaid(root) {
+  const nodes = root.querySelectorAll("pre.mermaid");
+  if (!nodes.length || typeof mermaid === "undefined") return;
+  mermaid.initialize({
+    startOnLoad: false,
+    securityLevel: "strict",
+    theme: document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "default",
+  });
+  // 原文能解析则原样渲染；解析失败时只在渲染副本上做显示等价的修正（不改源文件）
+  for (const node of nodes) {
+    const src = node.textContent;
+    try {
+      await mermaid.parse(src);
+    } catch (_) {
+      const fixed = fixMermaidSource(src);
+      if (fixed !== src) node.textContent = fixed;
+    }
+  }
+  try {
+    await mermaid.run({ nodes: [...nodes] });
+  } catch (e) {
+    console.error("Mermaid 渲染失败", e);
+  }
+}
+
+// 显示等价的修正：
+// 1) 边标签含括号时加双引号：-->|a (b)| 变成 -->|"a (b)"|
+// 2) 序列图消息里的分号用实体 #59; 表示（显示仍为 ;，不改变文字）
+function fixMermaidSource(src) {
+  let out = src.replace(/\|([^"|\n]*[()][^"|\n]*)\|/g, (_, t) => '|"' + t + '"|');
+  if (/^\s*sequenceDiagram\b/m.test(out)) {
+    out = out.split("\n").map((line) => {
+      const i = line.indexOf(":");
+      return i < 0 ? line : line.slice(0, i) + line.slice(i).replace(/;/g, "#59;");
+    }).join("\n");
+  }
+  return out;
+}
+
+// ---- 索引：给每个节点加 parent / depth，并建 path -> node 映射 ----
+const NODE_BY_PATH = new Map();
+function indexNode(n, parent, depth) {
+  n.parent = parent; n.depth = depth;
+  // 默认展开根目录；多根目录时各根目录也展开一层（已有展开状态的保持不变）
+  if (n.type === "dir" && n.open === undefined) n.open = depth === 0 || (MULTI_ROOT && depth === 1);
+  NODE_BY_PATH.set(n.path, n);
+  (n.children || []).forEach((c) => indexNode(c, n, depth + 1));
+}
+function buildIndex() {
+  NODE_BY_PATH.clear();
+  indexNode(DATA.tree, null, 0);
+}
+buildIndex();
+
+// ---- 按层加载（GUI 模式，DATA.lazy）：目录的子项在展开时才经协议读取，正文在打开文件时读取 ----
+const LAZY = !!DATA.lazy;
+const PREFETCH_MAX_DEPTH = 3;   // 后台预取到的最深层级（单根目录时根目录为第 0 层）
+const PREFETCH_DELAY_MS = 300;  // 每预取一个目录后的等待时间，避免影响界面
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function api(path, params) {
+  const r = await fetch("doc-reader://localhost/" + path + "?" + new URLSearchParams(params).toString());
+  return r.json();
+}
+// 目录是否在左侧树中可见（所有祖先都已展开）
+function visibleInTree(n) {
+  for (let p = n.parent; p; p = p.parent) if (!p.open) return false;
+  return true;
+}
+// 读取目录的直接子项（同一目录只请求一次）；失败时保持 lazy，下次展开会重试
+function loadChildren(n) {
+  if (!LAZY || !n || n.type !== "dir" || !n.lazy) return Promise.resolve();
+  if (!n.loading) {
+    n.loading = api("tree", { path: n.path })
+      .then((res) => {
+        if (!Array.isArray(res.children)) throw new Error(res.error || "load failed");
+        n.children = res.children;
+        n.children.forEach((c) => indexNode(c, n, n.depth + 1));
+        n.lazy = false;
+        if (visibleInTree(n)) renderTree();
+      })
+      .catch((e) => console.warn("加载目录失败", n.path, e))
+      .finally(() => { n.loading = null; });
+  }
+  return n.loading;
+}
+// 确保路径对应的节点已加载：沿路径逐层读取祖先目录；找不到返回 null
+async function ensureNode(p) {
+  if (!p) return null;
+  const parts = p.split("/");
+  let cur = "";
+  for (let i = 0; i < parts.length; i++) {
+    cur = i ? cur + "/" + parts[i] : parts[i];
+    const n = NODE_BY_PATH.get(cur);
+    if (!n) return null;
+    if (i < parts.length - 1) await loadChildren(n);
+  }
+  return NODE_BY_PATH.get(p) || null;
+}
+// 读取文件正文（按需），结果缓存在 DATA.files；读取后重新渲染正文区
+async function loadText(f) {
+  if (!LAZY || f.type !== "file" || DATA.files[f.path] !== undefined || f.loadingText || f.textLoaded) return;
+  f.loadingText = true;
+  try {
+    const res = await api("file", { path: f.path });
+    if (res.text !== undefined) {
+      DATA.files[f.path] = res.text;
+      const title = docTitle(f);
+      recent = recent.map((r) => (r.path === f.path ? { ...r, title } : r));
+      favs = favs.map((r) => (r.path === f.path ? { ...r, title } : r));
+      if (LAZY) post({ op: "title", path: f.path, title });
+      else saveLists();
+    } else {
+      f.note = res.note || null;
+    }
+  } catch (e) {
+    f.note = String(e);
+  }
+  f.textLoaded = true;
+  f.loadingText = false;
+  if (state.file === f) renderViewer();
+}
+// 后台慢速预取：按广度优先逐层读取目录，每个目录之间间隔一段时间，不阻塞界面
+async function prefetchLevels() {
+  await sleep(1000);
+  const queue = [DATA.tree];
+  for (let i = 0; i < queue.length; i++) {
+    const n = queue[i];
+    if (n.type !== "dir" || n.depth > PREFETCH_MAX_DEPTH) continue;
+    if (n.lazy) { await loadChildren(n); await sleep(PREFETCH_DELAY_MS); }
+    (n.children || []).forEach((c) => queue.push(c));
+  }
+}
+
+// ---- 最近浏览 / 收藏（保存在浏览器本地存储中） ----
+const RECENT_MAX = DATA.recentMax || 100;
+const loadList = (key) => { try { return JSON.parse(localStorage.getItem(key)) || []; } catch (e) { return []; } };
+const saveList = (key, list) => localStorage.setItem(key, JSON.stringify(list));
+// 应用内（LAZY）：从应用数据库读取，启动后刷新侧栏；独立 HTML：仍使用 localStorage
+let recent = LAZY ? [] : loadList("doc-reader-recent").slice(0, RECENT_MAX);
+let favs = LAZY ? [] : loadList("doc-reader-favs");
+if (LAZY) {
+  api("lists", {}).then((d) => {
+    recent = d.recent || [];
+    favs = d.favs || [];
+    renderSidebar();
+    renderTabs();
+    renderFavBtn();
+  });
+}
+// 写入应用数据库（应用内）；独立 HTML 写 localStorage
+const post = (body) => fetch("doc-reader://localhost/lists", { method: "POST", body: JSON.stringify(body) }).catch(() => {});
+const saveLists = () => {
+  if (LAZY) return;   // 应用内由 Rust 端在每次操作时写入数据库
+  saveList("doc-reader-recent", recent);
+  saveList("doc-reader-favs", favs);
+};
+
+// 文档标题：Markdown 取第一个一级标题，HTML 取 <title>，否则用文件名
+function docTitle(f) {
+  const text = DATA.files[f.path];
+  if (text) {
+    if (/\.(md|markdown)$/i.test(f.name)) {
+      const m = /^#\s+(.+)$/m.exec(text);
+      if (m) return m[1].trim();
+    }
+    if (/\.html?$/i.test(f.name)) {
+      const m = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(text);
+      if (m && m[1].trim()) return m[1].trim();
+    }
+  }
+  return f.name;
+}
+function addRecent(f) {
+  const title = docTitle(f);
+  recent = [{ path: f.path, title, t: Date.now() }, ...recent.filter((r) => r.path !== f.path)]
+    .slice(0, RECENT_MAX);
+  if (LAZY) post({ op: "recent", path: f.path, title });
+  else saveLists();
+}
+function isFav(path) { return favs.some((r) => r.path === path); }
+function toggleFav(f) {
+  const on = !isFav(f.path);
+  favs = on
+    ? [...favs, { path: f.path, title: docTitle(f) }]
+    : favs.filter((r) => r.path !== f.path);
+  if (LAZY) post({ op: "fav", path: f.path, title: docTitle(f), on });
+  else saveLists();
+  renderFavBtn();
+  renderTabs();
+  // 左侧收藏列表由 renderSidebar 渲染（不是 renderList），删除后必须刷新它
+  renderSidebar();
+}
+function renderFavBtn() {
+  const btn = $("fav");
+  const on = !!state.file && isFav(state.file.path);
+  btn.classList.toggle("hidden", !state.file);
+  btn.classList.toggle("on", on);
+  btn.textContent = on ? "★" : "☆";   // 只显示图标，提示文字由 title 提供
+  btn.title = on ? T("fav.on.title") : T("fav.add.title");
+}
+$("fav").onclick = () => { if (state.file) toggleFav(state.file); };
+
+// 标签切换
+document.querySelectorAll("#tabs .tab").forEach((b) => {
+  b.onclick = () => { state.tab = b.dataset.tab; renderAll(); };
+});
+function renderTabs() {
+  document.querySelectorAll("#tabs .tab").forEach((b) => b.classList.toggle("on", b.dataset.tab === state.tab));
+  $("cnt-recent").textContent = recent.length ? ` ${recent.length}` : "";
+  $("cnt-fav").textContent = favs.length ? ` ${favs.length}` : "";
+}
+
+let state = { dir: DATA.tree, file: null, mode: "render", tab: "dir" };
+
+// ---- 左侧目录树 ----
+function renderTree() {
+  const tree = $("tree");
+  tree.textContent = "";
+  tree.oncontextmenu = (e) => {
+    if (!canManage() || (e.target.closest && e.target.closest(".row"))) return;
+    e.preventDefault();
+    showMenu(e.clientX, e.clientY, blankMenu(state.dir));
+  };
+  const walk = (n, container) => {
+    const row = document.createElement("div");
+    row.className = "row" + (n === state.dir || n === state.file ? " active" : "");
+    row.style.paddingLeft = (8 + n.depth * 14) + "px";
+    row.title = n.path || n.name;
+    const caret = document.createElement("span");
+    caret.className = "caret";
+    caret.textContent = n.type === "dir" ? (n.open ? "▾" : "▸") : "";
+    row.appendChild(caret);
+    row.appendChild(document.createTextNode(n.type === "dir" ? "📁 " : "📄 "));
+    const name = document.createElement("span");
+    name.className = "name";
+    name.textContent = n.depth === 0 ? (n.name || T("root.virtual")) : n.name;
+    row.appendChild(name);
+    row.onclick = () => {
+      if (n.type === "dir") { n.open = !n.open; setDir(n, false); }
+      else showFile(n);
+    };
+    attachNode(row, n);
+    container.appendChild(row);
+    if (n.type === "dir" && n.open) (n.children || []).forEach((c) => walk(c, container));
+  };
+  walk(DATA.tree, tree);
+}
+
+// ---- 面包屑 ----
+function renderCrumb() {
+  const crumb = $("crumb");
+  crumb.textContent = "";
+  const parts = [];
+  for (let n = state.dir; n; n = n.parent) parts.unshift(n);
+  parts.forEach((n, i) => {
+    if (i > 0) crumb.appendChild(document.createTextNode(" / "));
+    const a = document.createElement("a");
+    a.textContent = n.depth === 0 ? (n.name || T("root.virtual")) : n.name;
+    a.onclick = () => setDir(n, true);
+    crumb.appendChild(a);
+  });
+  if (state.file) crumb.appendChild(document.createTextNode(" / " + state.file.name));
+  crumb.title = state.file ? absPath(state.file.path) : absPath(state.dir.path);
+}
+
+// ---- 右上：当前目录的文件列表 ----
+// 文件列表的视图（列表 / 图标）与是否隐藏，保存在本地
+let listView = localStorage.getItem("doc-reader-list-view") === "icon" ? "icon" : "list";
+let listHidden = localStorage.getItem("doc-reader-list-hidden") === "1";
+function renderListBar() {
+  $("view-list").classList.toggle("on", listView === "list");
+  $("view-icon").classList.toggle("on", listView === "icon");
+  // 按钮写明操作对象（右上方的文件列表）与方向，悬停时显示完整说明
+  $("list-toggle").textContent = (listHidden ? "▼ " : "▲ ") + T(listHidden ? "list.show" : "list.hide");
+  $("list-toggle").title = T(listHidden ? "list.show.title" : "list.hide.title");
+  document.body.classList.toggle("list-hidden", listHidden);
+}
+$("view-list").onclick = () => { listView = "list"; localStorage.setItem("doc-reader-list-view", listView); renderList(); };
+$("view-icon").onclick = () => { listView = "icon"; localStorage.setItem("doc-reader-list-view", listView); renderList(); };
+$("list-toggle").onclick = () => {
+  listHidden = !listHidden;
+  localStorage.setItem("doc-reader-list-hidden", listHidden ? "1" : "0");
+  renderListBar();
+};
+
+// 文件列表排序：点击列标题切换（同一列再次点击切换升序/降序），目录始终在前；排序方式保存在本地
+const LIST_SORT_KEYS = ["name", "type", "size", "created", "modified"];
+let listSort = (() => {
+  try {
+    const v = JSON.parse(localStorage.getItem("doc-reader-list-sort"));
+    if (v && LIST_SORT_KEYS.includes(v.key) && (v.dir === 1 || v.dir === -1)) return v;
+  } catch (e) { /* 忽略损坏的设置 */ }
+  return { key: "name", dir: 1 };
+})();
+function setListSort(key) {
+  listSort = listSort.key === key ? { key, dir: -listSort.dir } : { key, dir: 1 };
+  localStorage.setItem("doc-reader-list-sort", JSON.stringify(listSort));
+  renderList();
+}
+function compareItems(a, b) {
+  if (a.isDir !== b.isDir) return a.isDir ? -1 : 1;   // 目录在前
+  let r;
+  switch (listSort.key) {
+    case "name": r = a.name.toLowerCase().localeCompare(b.name.toLowerCase()); break;   // 名称列同样受升序/降序控制
+    case "type": r = a.type.localeCompare(b.type); break;
+    case "size": r = (a.sizeNum || 0) - (b.sizeNum || 0); break;   // 目录没有大小，按名称排
+    case "created": r = (a.created || 0) - (b.created || 0); break;
+    case "modified": r = (a.modified || 0) - (b.modified || 0); break;
+    default: r = 0;
+  }
+  if (r !== 0) return r * listSort.dir;
+  // 其它列相同时按名称升序作为次要排序
+  return a.name.toLowerCase().localeCompare(b.name.toLowerCase());
+}
+function fmtTime(ms) {
+  if (ms == null) return T("list.noTime");
+  return new Date(ms).toLocaleString(DATE_LOCALE, { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
+}
+
+function renderList() {
+  const box = $("filelist");
+  box.textContent = "";
+  box.classList.toggle("icons", listView === "icon");
+  renderListBar();
+
+  // 统一的条目：目录、文件和「返回上级」（始终在最前，不参与排序）
+  const up = [];
+  if (state.dir.parent) up.push({ up: true, icon: "📁", name: "..", label: "..", type: T("list.up"), sizeNum: null, size: "", created: null, modified: null, onClick: () => setDir(state.dir.parent, true), node: null });
+  const items = (state.dir.children || []).map((c) => {
+    if (c.type === "dir") return { isDir: true, icon: "📁", name: c.name, label: c.name, type: T("list.folder"), sizeNum: null, size: T("list.items", countItems(c)), created: c.created, modified: c.modified, onClick: () => setDir(c, true), node: c };
+    return { isDir: false, icon: "📄", name: c.name, label: c.name, type: extOf(c.name) || T("list.file"), sizeNum: c.size, size: fmtSize(c.size), created: c.created, modified: c.modified, onClick: () => showFile(c), node: c };
+  }).sort(compareItems);
+  const all = [...up, ...items];
+
+  if (listView === "icon") {
+    if (!items.length) { const d = document.createElement("div"); d.className = "dim"; d.textContent = T("list.empty"); box.appendChild(d); return; }
+    all.forEach((it) => {
+      const card = document.createElement("div");
+      card.className = "card" + (it.node && it.node === state.file ? " active" : "");
+      const ico = document.createElement("div"); ico.className = "ico"; ico.textContent = it.icon;
+      const nm = document.createElement("div"); nm.className = "nm"; nm.textContent = it.label; nm.title = it.label;
+      const sub = document.createElement("div"); sub.className = "sub"; sub.textContent = it.size || it.type;
+      card.append(ico, nm, sub);
+      card.onclick = it.onClick;
+      if (it.node) attachNode(card, it.node);
+      box.appendChild(card);
+    });
+    return;
+  }
+
+  const COLS = [
+    ["name", T("list.name")], ["type", T("list.type")], ["size", T("list.size")],
+    ["created", T("list.created")], ["modified", T("list.modified")],
+  ];
+  const table = document.createElement("table");
+  const thead = document.createElement("thead");
+  const headRow = document.createElement("tr");
+  COLS.forEach(([key, label]) => {
+    const th = document.createElement("th");
+    const active = listSort.key === key;
+    th.className = "sortable" + (key === "size" ? " num" : "") + (active ? " sorted" : "");
+    th.textContent = label + (active ? (listSort.dir === 1 ? " ▲" : " ▼") : "");
+    th.title = T("list.sortHint");
+    th.onclick = () => setListSort(key);
+    headRow.appendChild(th);
+  });
+  thead.appendChild(headRow);
+  table.appendChild(thead);
+  const tbody = document.createElement("tbody");
+  all.forEach((it) => {
+    const tr = document.createElement("tr");
+    if (it.node && it.node === state.file) tr.className = "active";
+    const td1 = document.createElement("td"); td1.textContent = it.icon + " " + it.label;
+    const td2 = document.createElement("td"); td2.className = "dim"; td2.textContent = it.type;
+    const td3 = document.createElement("td"); td3.className = "num"; td3.textContent = it.size;
+    const td4 = document.createElement("td"); td4.className = "dim time"; td4.textContent = fmtTime(it.created);
+    const td5 = document.createElement("td"); td5.className = "dim time"; td5.textContent = fmtTime(it.modified);
+    tr.append(td1, td2, td3, td4, td5);
+    tr.onclick = it.onClick;
+    if (it.node) attachNode(tr, it.node);
+    tbody.appendChild(tr);
+  });
+  if (!items.length) {
+    const tr = document.createElement("tr");
+    const td = document.createElement("td"); td.colSpan = COLS.length; td.className = "dim"; td.textContent = T("list.empty");
+    tr.appendChild(td); tbody.appendChild(tr);
+  }
+  table.appendChild(tbody);
+  box.appendChild(table);
+  // 列表空白处右键：在当前目录新建
+  box.oncontextmenu = (e) => {
+    if (!canManage() || (e.target.closest && e.target.closest("tr,.card"))) return;
+    e.preventDefault();
+    showMenu(e.clientX, e.clientY, blankMenu(state.dir));
+  };
+}
+
+// ---- 右下：文件内容（渲染 / 源码） ----
+function hint(text) {
+  const d = document.createElement("div"); d.className = "hint"; d.textContent = text; return d;
+}
+
+// ---- 源码编辑（仅 UI 应用中的可渲染文件；保存经 doc-reader:// 协议交给 Rust 写回原文件） ----
+// edit: { path, text, dirty }，dirty 为未保存的修改
+let edit = null;
+function canEdit() { return !!window.DOC_READER_APP && !IS_FULLVIEW; }
+function isDirty() { return !!(edit && edit.dirty); }
+function renderSaveBar() {
+  $("save-btn").classList.toggle("hidden", !isDirty());
+}
+let saveStatusTimer = null;
+function setSaveStatus(text, isErr) {
+  const el = $("save-status");
+  el.textContent = text || "";
+  el.classList.toggle("err", !!isErr);
+  clearTimeout(saveStatusTimer);
+  if (text && !isErr) saveStatusTimer = setTimeout(() => { el.textContent = ""; }, 2500);
+}
+// 未保存修改的确认框：保存（成功后才继续）/ 放弃修改（丢弃后继续）/ 取消（留在原处）
+function askSave(proceed) {
+  const old = document.getElementById("save-ask");
+  if (old) old.remove();
+  const ov = document.createElement("div");
+  ov.id = "save-ask";
+  ov.className = "modal-ov";
+  const box = document.createElement("div");
+  box.className = "box";
+  const h = document.createElement("h3");
+  h.textContent = T("save.ask.title");
+  const p = document.createElement("p");
+  p.textContent = T("save.ask.msg", edit ? edit.path : "");
+  const row = document.createElement("div");
+  row.className = "btns";
+  const close = () => ov.remove();
+  const mk = (label, cls, fn) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = label;
+    if (cls) b.className = cls;
+    b.onclick = fn;
+    row.appendChild(b);
+    return b;
+  };
+  const saveBtn = mk(T("save.button"), "primary", async () => {
+    close();
+    await saveFile();
+    if (!isDirty()) proceed();   // 保存失败时留在原处，错误已显示在状态栏
+  });
+  mk(T("save.ask.discard"), "", () => {
+    close();
+    // 放弃：草稿恢复为原文，之后再切回源码视图时也不会出现被丢弃的修改
+    if (edit) { edit.text = DATA.files[edit.path]; edit.dirty = false; }
+    renderSaveBar();
+    proceed();
+  });
+  mk(T("save.ask.cancel"), "", close);
+  box.append(h, p, row);
+  ov.appendChild(box);
+  ov.addEventListener("click", (e) => { if (e.target === ov) close(); });
+  document.body.appendChild(ov);
+  saveBtn.focus();
+}
+async function saveFile() {
+  if (!isDirty()) return;
+  const path = edit.path, content = edit.text;
+  try {
+    const r = await fetch("doc-reader://localhost/save", { method: "POST", headers: { "Content-Type": "text/plain" }, body: JSON.stringify({ path, content }) });
+    const j = await r.json();
+    if (!j.ok) throw new Error(j.error || "unknown");
+    DATA.files[path] = content;
+    const node = NODE_BY_PATH.get(path);
+    if (node) node.size = new TextEncoder().encode(content).length;
+    if (edit && edit.path === path) edit.dirty = false;
+    renderSaveBar();
+    setSaveStatus(T("save.ok"));
+  } catch (e) {
+    setSaveStatus(T("save.fail", String(e && e.message || e)), true);
+  }
+}
+$("save-btn").onclick = () => saveFile();
+
+function renderViewer() {
+  const head = $("viewer-head");
+  const body = $("body");
+  body.textContent = "";
+  const f = state.file;
+  const kind = f ? RENDERABLE[extOf(f.name)] : undefined;
+
+  $("viewer-tools").classList.toggle("hidden", !kind);
+  $("mode-render").classList.toggle("on", state.mode === "render");
+  $("mode-source").classList.toggle("on", state.mode !== "render");
+  renderMaxBtn();
+  renderFavBtn();
+
+  if (!f) {
+    head.textContent = T("viewer.none");
+    body.appendChild(hint(T("hint.select")));
+    return;
+  }
+  head.textContent = "";
+  head.appendChild(copyPathButton(f));
+  head.appendChild(document.createTextNode(f.path + "    " + fmtSize(f.size)));
+  head.title = f.path;
+
+  const text = DATA.files[f.path];
+  if (text === undefined) {
+    if (LAZY && !f.textLoaded) { body.appendChild(hint(T("view.loading"))); loadText(f); return; }
+    body.appendChild(hint(f.note || T("view.unsupported")));
+    return;
+  }
+
+  if (kind && state.mode === "render") {
+    if (kind === "md") {
+      MD_BASE = fileDirUrl(f.path);
+      const d = document.createElement("div");
+      d.id = "rendered";
+      HEADING_IDS = new Map();
+      d.innerHTML = renderMarkdown(text);
+      body.appendChild(d);
+      renderMermaid(d);
+    } else {
+      // 沙箱 iframe：允许脚本运行（页面可能是 JS 驱动的幻灯片/交互页），但不共享源，
+      // 无法访问父页面的 DOM、存储与 Cookie；允许全屏以支持页面内的全屏功能。
+      const baseTag = `<base href="${esc(fileDirUrl(f.path))}">`;
+      let doc = text;
+      if (/<head[^>]*>/i.test(doc)) doc = doc.replace(/<head[^>]*>/i, (m) => m + baseTag);
+      else doc = baseTag + doc;
+      // 沙箱页面内的按键与鼠标位置无法冒泡到外层页面：注入一小段脚本，通过 postMessage 转发给外层
+      const relay = `<script>(function(){function post(m){try{parent.postMessage(Object.assign({__docReader:true},m),"*")}catch(e){}}` +
+        `document.addEventListener("keydown",function(e){if(e.key==="Escape")post({type:"esc"})});` +
+        `document.addEventListener("mousemove",function(e){post({type:"move",y:e.clientY})});})();<\/script>`;
+      doc += relay;
+      const fr = document.createElement("iframe");
+      fr.id = "preview";
+      fr.setAttribute("sandbox", "allow-scripts allow-popups");
+      fr.setAttribute("allowfullscreen", "");
+      fr.setAttribute("allow", "fullscreen");
+      fr.srcdoc = doc;
+      body.appendChild(fr);
+    }
+    return;
+  }
+
+  // 可编辑的源码视图（UI 应用中）：未保存的草稿在切换视图时保留
+  if (kind && canEdit()) {
+    const same = edit && edit.path === f.path;
+    const ta = document.createElement("textarea");
+    ta.id = "editor";
+    ta.spellcheck = false;
+    ta.value = same ? edit.text : text;
+    edit = { path: f.path, text: ta.value, dirty: same ? edit.dirty : false };
+    ta.oninput = () => { edit.text = ta.value; edit.dirty = true; renderSaveBar(); };
+    ta.onkeydown = (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") { e.preventDefault(); saveFile(); }
+    };
+    body.appendChild(ta);
+    renderSaveBar();
+    return;
+  }
+  edit = null;
+  renderSaveBar();
+
+  // 源码视图（带行号）
+  const pre = document.createElement("pre");
+  pre.id = "content";
+  const lines = text.split("\n");
+  const frag = document.createDocumentFragment();
+  lines.forEach((line, i) => {
+    const ln = document.createElement("span");
+    ln.className = "ln";
+    ln.textContent = String(i + 1);
+    frag.appendChild(ln);
+    frag.appendChild(document.createTextNode(line + (i < lines.length - 1 ? "\n" : "")));
+  });
+  pre.appendChild(frag);
+  body.appendChild(pre);
+}
+
+// ---- 状态切换 ----
+function setDir(n, expandAncestors) {
+  state.dir = n;
+  if (expandAncestors) for (let p = n; p; p = p.parent) if (p.type === "dir") p.open = true;
+  renderAll();
+  if (n.lazy) loadChildren(n).then(() => { if (state.dir === n) renderList(); });
+}
+
+function showFile(f) {
+  if (f !== state.file && isDirty()) { askSave(() => showFile(f)); return; }
+  state.file = f;
+  state.mode = "render";
+  addRecent(f);
+  state.dir = f.parent;
+  for (let p = f.parent; p; p = p.parent) p.open = true;
+  renderAll();
+}
+
+// 打开标题列表中的文档（索引中找不到时给出提示）
+async function openByPath(p) {
+  const node = await ensureNode(p);
+  if (node && node.type === "file") { showFile(node); return; }
+  // 文件已在外部被删除或移动：移除这条记录，避免列表中留下无效项
+  dropListPaths(p);
+  if (LAZY) post({ op: "drop", path: p });
+  renderSidebar();
+  renderTabs();
+  showNotice(T("view.openErr", p));
+}
+function showNotice(text) {
+  $("viewer-head").textContent = T("view.failed");
+  const body = $("body");
+  body.textContent = "";
+  const d = hint(text);
+  d.style.whiteSpace = "pre-wrap";
+  body.appendChild(d);
+}
+
+// 最近浏览 / 收藏：标题列表
+// 左侧：目录树 / 最近浏览 / 收藏 三选一
+function renderSidebar() {
+  const docs = state.tab !== "dir";
+  $("tree").style.display = docs ? "none" : "block";
+  $("doclist").style.display = docs ? "block" : "none";
+  if (docs) renderDocList(state.tab === "recent" ? recent : favs, state.tab === "fav");
+}
+
+// 最近浏览 / 收藏：文档标题列表（显示在左侧）
+function renderDocList(items, removable) {
+  const box = $("doclist");
+  box.textContent = "";
+  const table = document.createElement("table");
+  const tbody = document.createElement("tbody");
+  items.forEach((it) => {
+    const tr = document.createElement("tr");
+    if (state.file && state.file.path === it.path) tr.className = "active";
+    const td1 = document.createElement("td");
+    const title = document.createElement("div"); title.className = "doc-title"; title.textContent = "📄 " + it.title;
+    const pathLine = document.createElement("div"); pathLine.className = "doc-path"; pathLine.textContent = it.path;
+    td1.append(title, pathLine);
+    const td2 = document.createElement("td");
+    if (removable) {
+      const del = document.createElement("button");
+      del.className = "row-del"; del.textContent = "✕"; del.title = T("fav.on.title");
+      del.onclick = (e) => { e.stopPropagation(); toggleFav({ path: it.path, name: it.title }); };
+      td2.appendChild(del);
+    } else {
+      td2.className = "num";
+      td2.textContent = it.t ? new Date(it.t).toLocaleDateString(DATE_LOCALE) : "";
+    }
+    tr.append(td1, td2);
+    tr.onclick = () => openByPath(it.path);
+    tbody.appendChild(tr);
+  });
+  if (!items.length) {
+    const tr = document.createElement("tr");
+    const td = document.createElement("td"); td.colSpan = 2; td.className = "dim";
+    td.textContent = removable ? T("list.favEmpty") : T("list.recentEmpty");
+    tr.appendChild(td); tbody.appendChild(tr);
+  }
+  table.appendChild(tbody);
+  box.appendChild(table);
+}
+
+function renderAll() {
+  renderTabs();
+  renderTree();
+  renderSidebar();
+  renderCrumb();
+  renderList();
+  renderViewer();
+  $("meta").textContent = DATA.stats ? T("meta", DATA.stats.files, DATA.stats.dirs, DATA.stats.text, DATA.generated) : DATA.generated;
+}
+
+// ---- 折叠左侧栏 ----
+const sidebar = $("sidebar");
+function setCollapsed(c) {
+  sidebar.classList.toggle("collapsed", c);
+  localStorage.setItem("explorer-sidebar-collapsed", c ? "1" : "0");
+}
+$("toggle").onclick = () => setCollapsed(!sidebar.classList.contains("collapsed"));
+
+// ---- 最大化内容区：隐藏顶部区域、左侧目录树与文件列表，只显示内容区域（窗口本身的最大化由系统按钮负责） ----
+function setMax(on) {
+  document.body.classList.toggle("max", on);
+  renderMaxBtn();
+}
+function renderMaxBtn() {
+  const on = document.body.classList.contains("max");
+  $("max").textContent = on ? "⤡" : "⤢";   // 只显示图标
+  $("max").title = T(on ? "max.restore.title" : "max.title");
+}
+$("max").onclick = () => setMax(!document.body.classList.contains("max"));
+
+// ---- 内容区全屏：打开一个独立的全屏窗口，只显示当前文档的内容（与主窗口的绿色按钮互不影响） ----
+// 全屏窗口的页面地址带 ?view=<路径>，由 Rust 端创建；按 Esc 或点击顶部按钮退出（关闭该窗口）。
+// 浏览器中：使用 Fullscreen API（作用于内容区）。
+const VIEW_PATH = new URLSearchParams(location.search).get("view");
+const IS_FULLVIEW = VIEW_PATH !== null;
+function setFs(on) {
+  document.body.classList.toggle("fs", on);
+  if (!on) $("fs-exit").classList.remove("show");
+}
+// 主窗口已是全屏时，Rust 端直接调用它在主窗口内进入内容区模式（不再新开全屏窗口）
+window.__contentFs = setFs;
+function enterFullscreen() {
+  if (window.DOC_READER_APP) location.href = "app://fullview?path=" + encodeURIComponent(state.file ? state.file.path : "");
+  else $("viewer").requestFullscreen().catch(() => setFs(true));
+}
+function exitFullscreen() {
+  if (IS_FULLVIEW && window.DOC_READER_APP) { location.href = "app://fullview-close"; return; }
+  if (document.fullscreenElement) document.exitFullscreen();
+  else setFs(false);
+}
+document.addEventListener("fullscreenchange", () => { if (!IS_FULLVIEW) setFs(!!document.fullscreenElement); });
+$("fullscreen").onclick = () => enterFullscreen();
+$("fs-exit").onclick = () => exitFullscreen();
+
+let fsHideTimer = null;
+// Esc：全屏中退出全屏，否则若内容区最大化则还原
+function handleEscape() {
+  if (document.body.classList.contains("fs")) exitFullscreen();
+  else if (document.body.classList.contains("max")) setMax(false);
+}
+// 沙箱 iframe（HTML 页面）内的 Esc 与鼠标位置经 postMessage 转发到这里
+window.addEventListener("message", (e) => {
+  const d = e.data;
+  const fr = $("preview");
+  if (!d || d.__docReader !== true || !fr || e.source !== fr.contentWindow) return;
+  if (d.type === "esc") handleEscape();
+  else if (d.type === "move" && d.y <= 60 && document.body.classList.contains("fs")) {
+    $("fs-exit").classList.add("show");
+    clearTimeout(fsHideTimer);
+    fsHideTimer = setTimeout(() => $("fs-exit").classList.remove("show"), 2500);
+  }
+});
+document.addEventListener("mousemove", (e) => {
+  if (!document.body.classList.contains("fs")) return;
+  if (e.clientY <= 60) {
+    $("fs-exit").classList.add("show");
+    clearTimeout(fsHideTimer);
+    fsHideTimer = setTimeout(() => $("fs-exit").classList.remove("show"), 2500);
+  }
+});
+$("mode-render").onclick = () => {
+  if (isDirty()) { askSave(() => { state.mode = "render"; renderViewer(); }); return; }
+  state.mode = "render";
+  renderViewer();
+};
+$("mode-source").onclick = () => { state.mode = "source"; renderViewer(); };
+
+document.addEventListener("keydown", (e) => {
+  const modal = document.querySelector(".modal-ov");
+  if (modal) { if (e.key === "Escape") modal.remove(); return; }   // 对话框打开时只处理 Esc
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "b") {
+    e.preventDefault();
+    setCollapsed(!sidebar.classList.contains("collapsed"));
+  } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s" && isDirty()) {
+    e.preventDefault();
+    saveFile();
+  } else if (e.key === "Escape") {
+    handleEscape();
+  }
+});
+setCollapsed(localStorage.getItem("explorer-sidebar-collapsed") === "1");
+
+// ---- 文件管理：右键菜单、新建/重命名/删除/拖动移动（仅 UI 应用中可用；操作由 Rust 端执行） ----
+const FILE_OP_URL = "doc-reader://localhost/op";
+let dragNode = null;
+function canManage() { return !!window.DOC_READER_APP && !IS_FULLVIEW; }
+const isRootNode = (n) => !n.path.includes("/");   // 根目录（标签）或虚拟根节点
+const isDirNode = (n) => n.type === "dir";
+
+// 通用对话框：标题、说明、可选的输入框（带校验）、确定/取消
+function dialog(o) {
+  document.querySelectorAll(".modal-ov").forEach((el) => el.remove());
+  const ov = document.createElement("div");
+  ov.className = "modal-ov";
+  const box = document.createElement("div");
+  box.className = "box";
+  const h = document.createElement("h3");
+  h.textContent = o.title;
+  box.appendChild(h);
+  if (o.message) { const p = document.createElement("p"); p.textContent = o.message; box.appendChild(p); }
+  let input = null;
+  const err = document.createElement("div");
+  err.className = "dlg-err";
+  if (o.input) {
+    input = document.createElement("input");
+    input.type = "text"; input.spellcheck = false; input.className = "dlg-input";
+    input.value = o.initial || "";
+    box.appendChild(input);
+    box.appendChild(err);
+  }
+  const row = document.createElement("div");
+  row.className = "btns";
+  const close = () => ov.remove();
+  const submit = () => {
+    const v = input ? input.value.trim() : "";
+    const msg = o.validate ? o.validate(v) : null;
+    if (msg) { err.textContent = msg; return; }
+    close();
+    o.onOk(v);
+  };
+  const cancel = document.createElement("button");
+  cancel.type = "button"; cancel.textContent = T("save.ask.cancel"); cancel.onclick = close;
+  const ok = document.createElement("button");
+  ok.type = "button"; ok.textContent = o.okText; ok.className = o.danger ? "danger" : "primary"; ok.onclick = submit;
+  row.append(cancel, ok);
+  box.appendChild(row);
+  ov.appendChild(box);
+  ov.addEventListener("click", (e) => { if (e.target === ov) close(); });
+  ov.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); submit(); }
+    else if (e.key === "Escape") close();
+  });
+  document.body.appendChild(ov);
+  if (input) { input.focus(); input.select(); } else ok.focus();
+}
+
+// 名称校验（与 Rust 端一致）：非空、无路径分隔符和控制字符、不是 . 或 ..、前后无空白
+function nameError(name, isFile) {
+  if (!name || name !== name.trim() || name === "." || name === ".." || /[\\/\u0000-\u001f]/.test(name)) return T("fop.invalid");
+  if (isFile) {
+    const ext = name.includes(".") ? name.split(".").pop().toLowerCase() : "";
+    if (!DATA.extensions.includes(ext)) return T("fop.badExt", DATA.extensions.join(", "));
+  }
+  return null;
+}
+function nameTaken(parent, name) {
+  return (parent.children || []).some((c) => c.name.toLowerCase() === name.toLowerCase());
+}
+
+// 调用 Rust 端；成功返回新的路径键，失败显示错误并返回 null
+async function fileOpCall(payload) {
+  try {
+    const r = await fetch(FILE_OP_URL, { method: "POST", headers: { "Content-Type": "text/plain" }, body: JSON.stringify(payload) });
+    const j = await r.json();
+    if (!j.ok) throw new Error(j.error || "failed");
+    return j.path || "";
+  } catch (e) {
+    setSaveStatus(T("fop.fail", String(e && e.message || e)), true);
+    return null;
+  }
+}
+// 有未保存的修改时，先按确认框处理，再执行文件操作
+function withClean(fn) { if (isDirty()) askSave(fn); else fn(); }
+
+// 树的结构或路径变化后：重建索引并刷新界面（当前选中项保留）
+function finishTree() { buildIndex(); renderAll(); }
+function sortChildren(list) {
+  list.sort((a, b) => (a.type === b.type ? 0 : a.type === "dir" ? -1 : 1) || a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
+}
+function removeFromParent(n) { if (n.parent) n.parent.children = n.parent.children.filter((c) => c !== n); }
+const under = (p, base) => p === base || p.startsWith(base + "/");
+function rekeyFiles(oldPath, newPath) {
+  Object.keys(DATA.files).filter((k) => under(k, oldPath)).forEach((k) => {
+    DATA.files[newPath + k.slice(oldPath.length)] = DATA.files[k];
+    delete DATA.files[k];
+  });
+}
+function dropFiles(base) { Object.keys(DATA.files).filter((k) => under(k, base)).forEach((k) => delete DATA.files[k]); }
+function renamePaths(n, newPath) {
+  const old = n.path;
+  n.path = newPath;
+  (n.children || []).forEach((c) => renamePaths(c, newPath + c.path.slice(old.length)));
+}
+function fixEditPath(oldPath, newPath) {
+  if (edit && under(edit.path, oldPath)) edit.path = newPath + edit.path.slice(oldPath.length);
+}
+// ---- 最近浏览 / 收藏与文件操作同步（渲染由随后的 finishTree 完成） ----
+// 改名或移动后：记录本身或其下子项的路径改为新路径，标题保持不变
+function remapListPaths(oldPath, newPath) {
+  const fix = (r) => (under(r.path, oldPath) ? { ...r, path: newPath + r.path.slice(oldPath.length) } : r);
+  recent = recent.map(fix);
+  favs = favs.map(fix);
+  saveLists();
+}
+// 删除后：移除该文件/目录（及其下子项）的记录
+function dropListPaths(base) {
+  const keep = (r) => !under(r.path, base);
+  recent = recent.filter(keep);
+  favs = favs.filter(keep);
+  saveLists();
+}
+// 启动时：移除已不属于任何索引根目录的记录（例如在设置中删除了索引目录）
+function pruneListsToRoots() {
+  const valid = (r) => ROOTS.has(String(r.path).split("/")[0]);
+  const before = recent.length + favs.length;
+  recent = recent.filter(valid);
+  favs = favs.filter(valid);
+  if (recent.length + favs.length !== before) saveLists();
+}
+pruneListsToRoots();
+
+function newDirIn(parent) {
+  withClean(() => dialog({
+    title: T("fop.newDir"), input: true, initial: "", okText: T("fop.ok"),
+    validate: (v) => nameError(v, false) || (nameTaken(parent, v) ? T("fop.exists") : null),
+    onOk: async (name) => {
+      const np = await fileOpCall({ op: "mkdir", path: parent.path, name });
+      if (np === null) return;
+      const n = { name, path: np, type: "dir", size: null, note: null, children: [], open: true };
+      parent.children = parent.children || [];
+      parent.children.push(n);
+      sortChildren(parent.children);
+      parent.open = true;
+      finishTree();
+    },
+  }));
+}
+function newFileIn(parent) {
+  const ext = DATA.extensions[0] || "md";
+  withClean(() => dialog({
+    title: T("fop.newFile"), input: true, initial: "untitled." + ext, okText: T("fop.ok"),
+    validate: (v) => nameError(v, true) || (nameTaken(parent, v) ? T("fop.exists") : null),
+    onOk: async (name) => {
+      const np = await fileOpCall({ op: "mkfile", path: parent.path, name });
+      if (np === null) return;
+      DATA.files[np] = "";
+      const n = { name, path: np, type: "file", size: 0, note: null, children: [] };
+      parent.children = parent.children || [];
+      parent.children.push(n);
+      sortChildren(parent.children);
+      parent.open = true;
+      finishTree();
+    },
+  }));
+}
+function renameNode(n) {
+  const parent = n.parent;
+  withClean(() => dialog({
+    title: T("fop.rename"), input: true, initial: n.name, okText: T("fop.ok"),
+    validate: (v) => {
+      if (v === n.name) return null;
+      return nameError(v, !isDirNode(n)) || (parent && nameTaken(parent, v) ? T("fop.exists") : null);
+    },
+    onOk: async (name) => {
+      if (name === n.name) return;
+      const np = await fileOpCall({ op: "rename", path: n.path, name });
+      if (np === null) return;
+      const oldPath = n.path;
+      n.name = name;
+      rekeyFiles(oldPath, np);
+      renamePaths(n, np);
+      fixEditPath(oldPath, np);
+      remapListPaths(oldPath, np);
+      if (parent) sortChildren(parent.children);
+      finishTree();
+    },
+  }));
+}
+function deleteNode(n) {
+  withClean(() => dialog({
+    title: T("fop.delete"),
+    message: isDirNode(n) ? T("fop.delMsgDir", n.path) : T("fop.delMsg", n.path),
+    okText: T("fop.delete"), danger: true,
+    onOk: async () => {
+      const np = await fileOpCall({ op: "delete", path: n.path });
+      if (np === null) return;
+      const parent = n.parent;
+      const base = n.path;
+      removeFromParent(n);
+      dropFiles(base);
+      dropListPaths(base);
+      if (state.file && under(state.file.path, base)) { state.file = null; edit = null; }
+      if (state.dir && under(state.dir.path, base)) state.dir = parent || DATA.tree;
+      finishTree();
+    },
+  }));
+}
+function moveNode(src, dest) {
+  if (src.parent === dest || dest === src || (isDirNode(src) && under(dest.path, src.path))) return;
+  withClean(async () => {
+    const dest2 = NODE_BY_PATH.get(dest.path) || dest;
+    await loadChildren(dest2);   // 目标目录未加载时先读取，避免与磁盘不一致
+    const np = await fileOpCall({ op: "move", path: src.path, dest: dest2.path });
+    if (np === null) return;
+    const oldPath = src.path;
+    removeFromParent(src);
+    rekeyFiles(oldPath, np);
+    renamePaths(src, np);
+    fixEditPath(oldPath, np);
+    remapListPaths(oldPath, np);
+    dest2.children = dest2.children || [];
+    dest2.children.push(src);
+    sortChildren(dest2.children);
+    finishTree();
+  });
+}
+
+// 右键菜单
+let menuEl = null;
+function closeMenu() { if (menuEl) { menuEl.remove(); menuEl = null; } }
+function showMenu(x, y, items) {
+  if (!items.length) return;   // 没有可执行的操作（例如选中的不是索引目录）时不弹出
+  closeMenu();
+  const m = document.createElement("div");
+  m.className = "ctx-menu";
+  items.forEach((it) => {
+    if (it === "-") { const sep = document.createElement("div"); sep.className = "ctx-sep"; m.appendChild(sep); return; }
+    const b = document.createElement("div");
+    b.className = "ctx-item" + (it.danger ? " danger" : "");
+    b.textContent = it.label;
+    b.onclick = (e) => { e.stopPropagation(); closeMenu(); it.run(); };
+    m.appendChild(b);
+  });
+  m.style.left = x + "px";
+  m.style.top = y + "px";
+  document.body.appendChild(m);
+  menuEl = m;
+  const r = m.getBoundingClientRect();
+  if (r.right > innerWidth) m.style.left = Math.max(0, innerWidth - r.width - 4) + "px";
+  if (r.bottom > innerHeight) m.style.top = Math.max(0, innerHeight - r.height - 4) + "px";
+}
+document.addEventListener("mousedown", (e) => { if (menuEl && !menuEl.contains(e.target)) closeMenu(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeMenu(); });
+window.addEventListener("resize", closeMenu);
+function nodeMenu(n) {
+  const items = [];
+  // 虚拟顶层（多根目录时的 path 为空）不是索引目录，不能新建
+  if (isDirNode(n) && n.path !== "") {
+    items.push({ label: T("fop.newDir"), run: () => loadChildren(n).then(() => newDirIn(n)) });
+    items.push({ label: T("fop.newFile"), run: () => loadChildren(n).then(() => newFileIn(n)) });
+  }
+  if (!isRootNode(n)) {
+    if (items.length) items.push("-");
+    items.push({ label: T("fop.rename"), run: () => renameNode(n) });
+    items.push({ label: T("fop.delete"), danger: true, run: () => deleteNode(n) });
+  }
+  return items;
+}
+function blankMenu(dir) {
+  // 选中的不是索引目录（多根目录的虚拟顶层）时，不能在它里面新建
+  if (!dir || dir.path === "") return [];
+  return [
+    { label: T("fop.newDir"), run: () => loadChildren(dir).then(() => newDirIn(dir)) },
+    { label: T("fop.newFile"), run: () => loadChildren(dir).then(() => newFileIn(dir)) },
+  ];
+}
+
+// 给目录树行、列表行、图标卡片绑定右键菜单与拖放
+function attachNode(el, n) {
+  if (!canManage()) return;
+  el.addEventListener("contextmenu", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    showMenu(e.clientX, e.clientY, nodeMenu(n));
+  });
+  if (!isRootNode(n)) {
+    el.draggable = true;
+    el.addEventListener("dragstart", (e) => {
+      dragNode = n;
+      e.dataTransfer.effectAllowed = "move";
+      e.dataTransfer.setData("text/plain", n.path);
+    });
+    el.addEventListener("dragend", () => { dragNode = null; el.classList.remove("drop-hint"); });
+  }
+  if (isDirNode(n)) {
+    const ok = (src) => src && src !== n && !isRootNode(n) && src.parent !== n && !(isDirNode(src) && under(n.path, src.path));
+    el.addEventListener("dragover", (e) => {
+      if (!ok(dragNode)) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "move";
+      el.classList.add("drop-hint");
+    });
+    el.addEventListener("dragleave", () => el.classList.remove("drop-hint"));
+    el.addEventListener("drop", (e) => {
+      el.classList.remove("drop-hint");
+      if (!ok(dragNode)) return;
+      e.preventDefault();
+      const src = dragNode;
+      dragNode = null;
+      moveNode(src, n);
+    });
+  }
+}
+
+// 空白区域（标签栏、目录树、文件列表的空白处）：
+// 右键 → 在当前目录新建目录/文件；拖放到空白处 → 移动到当前目录
+// 拖放到具体目录行/卡片/表格行上时仍由 attachNode 处理，这里忽略这些目标
+const BLANK_IGNORE = ".row,.card,tr,.tab,.ctx-menu";
+function blankDropOk(dir) {
+  const src = dragNode;
+  return !!(src && dir && !isRootNode(dir) && src !== dir && src.parent !== dir && !(isDirNode(src) && under(dir.path, src.path)));
+}
+function bindBlankArea() {
+  if (!canManage()) return;
+  $("tabs").addEventListener("contextmenu", (e) => {
+    if (e.target.closest && e.target.closest(BLANK_IGNORE)) return;
+    e.preventDefault();
+    showMenu(e.clientX, e.clientY, blankMenu(state.dir));
+  });
+  ["tree", "filelist"].forEach((id) => {
+    const el = $(id);
+    el.addEventListener("dragover", (e) => {
+      if (e.target.closest && e.target.closest(BLANK_IGNORE)) return;
+      if (!blankDropOk(state.dir)) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "move";
+    });
+    el.addEventListener("drop", (e) => {
+      if (e.target.closest && e.target.closest(BLANK_IGNORE)) return;
+      if (!blankDropOk(state.dir)) return;
+      e.preventDefault();
+      const src = dragNode;
+      dragNode = null;
+      moveNode(src, state.dir);
+    });
+  });
+}
+bindBlankArea();
+
+renderAll();
+// 内容区全屏窗口：直接显示指定文档并进入全屏
+if (IS_FULLVIEW) {
+  ensureNode(VIEW_PATH).then((f) => {
+    if (f && f.type === "file") showFile(f);
+    setFs(true);
+  });
+}
+// GUI 按层加载：启动后在后台慢速预取下几层目录
+if (LAZY) prefetchLevels();
+// ---- 左侧目录栏宽度：拖动右侧边缘调整；最小为默认宽度 280px，最大为窗口宽度的一半 ----
+(function () {
+  const KEY = "doc-reader-sidebar-width";
+  const MIN = 280;
+  const sidebar = $("sidebar");
+  const grip = $("sidebar-grip");
+  const root = document.documentElement;
+  const maxW = () => Math.max(MIN, Math.floor(window.innerWidth / 2));
+  const clampW = (w) => Math.min(maxW(), Math.max(MIN, Math.round(w)));
+  const current = () => parseFloat(getComputedStyle(root).getPropertyValue("--side-w")) || MIN;
+  const apply = (w) => root.style.setProperty("--side-w", clampW(w) + "px");
+  apply(parseFloat(localStorage.getItem(KEY)) || MIN);
+  let dragging = false;
+  grip.addEventListener("mousedown", (e) => {
+    if (sidebar.classList.contains("collapsed")) return;
+    dragging = true;
+    document.body.classList.add("resizing-side");
+    e.preventDefault();
+  });
+  document.addEventListener("mousemove", (e) => {
+    if (!dragging) return;
+    apply(e.clientX - sidebar.getBoundingClientRect().left);
+  });
+  document.addEventListener("mouseup", () => {
+    if (!dragging) return;
+    dragging = false;
+    document.body.classList.remove("resizing-side");
+    localStorage.setItem(KEY, String(current()));
+  });
+  window.addEventListener("resize", () => apply(current()));
+})();
+
+// ---- 上下分隔条：拖动调整文件列表高度（内容区自动占满剩余空间） ----
+(function () {
+  const KEY = "doc-reader-filelist-height";
+  const list = $("filelist");
+  const splitter = $("splitter");
+  const minList = 80, minViewer = 120;
+  const clamp = (h) => {
+    const total = $("right").clientHeight - splitter.offsetHeight;
+    return Math.max(minList, Math.min(h, total - minViewer));
+  };
+  const saved = parseFloat(localStorage.getItem(KEY));
+  if (saved > 0) list.style.height = clamp(saved) + "px";
+
+  let dragging = false;
+  splitter.addEventListener("mousedown", (e) => {
+    dragging = true;
+    document.body.classList.add("resizing");
+    e.preventDefault();
+  });
+  document.addEventListener("mousemove", (e) => {
+    if (!dragging) return;
+    const top = $("right").getBoundingClientRect().top;
+    list.style.height = clamp(e.clientY - top) + "px";
+  });
+  document.addEventListener("mouseup", () => {
+    if (!dragging) return;
+    dragging = false;
+    document.body.classList.remove("resizing");
+    localStorage.setItem(KEY, String(list.offsetHeight));
+  });
+  window.addEventListener("resize", () => {
+    if (list.style.height) list.style.height = clamp(parseFloat(list.style.height)) + "px";
+  });
+})();
+// ---- 页面内锚点（如目录链接）：在渲染区域内滚动到对应标题 ----
+document.addEventListener("click", (e) => {
+  const a = e.target.closest && e.target.closest("a");
+  if (!a) return;
+  if (a.dataset.anchor !== undefined) {
+    e.preventDefault();
+    const root = document.getElementById("rendered");
+    const target = root && [...root.querySelectorAll("[id]")].find((el) => el.id === a.dataset.anchor);
+    if (target) target.scrollIntoView({ behavior: "smooth", block: "start" });
+    return;
+  }
+  if (a.classList.contains("doc-link")) {
+    e.preventDefault();
+    openDocLink(a.getAttribute("href"));
+  }
+});
+
+// 打开文档内的本地链接：根目录内且已索引 → 在查看器中切换；否则给出提示
+async function openDocLink(href) {
+  let rel = null;
+  try {
+    const u = new URL(href);
+    const p = decodeURIComponent(u.pathname);
+    // 在所有根目录中找最长的匹配前缀，路径键 = 标签 + 相对路径
+    let best = null;
+    for (const [label, path] of ROOTS) {
+      const prefix = path.replace(/\/+$/, "") + "/";
+      if (p.startsWith(prefix) && (!best || prefix.length > best.prefix.length)) best = { label, prefix };
+    }
+    // 目录链接以 / 结尾（如 Mac/），索引中的目录路径没有末尾斜杠，需要去掉
+    if (best) rel = best.label + "/" + p.slice(best.prefix.length).replace(/\/+$/, "");
+  } catch (e) { /* 无法解析的链接按未找到处理 */ }
+  const node = rel !== null ? await ensureNode(rel) : undefined;
+  if (node && node.type === "file") { showFile(node); return; }
+  if (node && node.type === "dir") { setDir(node, true); return; }
+  const shown = rel || href;
+  $("viewer-head").textContent = T("view.failed");
+  const body = $("body");
+  body.textContent = "";
+  const d = hint(T("view.innerErr", shown));
+  d.style.whiteSpace = "pre-wrap";
+  body.appendChild(d);
+}
+</script>
+</body>
+</html>

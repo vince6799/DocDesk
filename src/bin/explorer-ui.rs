@@ -1,0 +1,1028 @@
+// Windows 发布版不弹出控制台窗口（调试版保留控制台，便于看日志）
+#![cfg_attr(all(not(debug_assertions), target_os = "windows"), windows_subsystem = "windows")]
+
+use std::borrow::Cow;
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::Duration;
+
+use anyhow::{anyhow, Context, Result};
+use clap::Parser;
+use tao::dpi::LogicalSize;
+use tao::event::{Event, WindowEvent};
+use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy, EventLoopWindowTarget};
+use tao::window::{Fullscreen, Window, WindowBuilder};
+use wry::{WebView, WebViewBuilder, WebViewId};
+use wry::http::{Request, Response};
+use serde_json::json;
+
+use explorer::config::{self, Cli, Config, SettingsInput};
+use explorer::store::{self, Store};
+use explorer::{changed, log, render, save, scan};
+
+const SETTINGS_HTML: &str = include_str!("../settings.html");
+
+/// 页面与 Rust 之间的通信采用「导航拦截」：页面把操作编码成 `app://<动作>?参数`
+/// 并跳转过去，Rust 端的导航回调拦截这些地址并执行对应操作（不依赖 window.ipc）。
+const APP_SCHEME: &str = "app://";
+
+/// 收藏与最近浏览数据库（打开失败时为 None，相关功能不保存）
+type SharedStore = Arc<Mutex<Option<Store>>>;
+
+/// 页面路径「标签/相对路径」→ 数据库键（根目录绝对路径, 相对路径）。
+/// 标签不在当前配置中时返回 None。
+fn to_key(cfg: &Config, label_path: &str) -> Option<(String, String)> {
+    let (label, rel) = label_path.split_once('/').unwrap_or((label_path, ""));
+    let root = cfg.roots.iter().find(|r| r.label == label)?;
+    Some((root.path.to_string_lossy().into_owned(), rel.to_string()))
+}
+
+/// 数据库键 → 页面路径（当前标签）。根目录已不在配置中时返回 None。
+fn to_label(cfg: &Config, root: &str, rel: &str) -> Option<String> {
+    let r = cfg.roots.iter().find(|r| r.path.to_string_lossy() == root)?;
+    Some(if rel.is_empty() { r.label.clone() } else { format!("{}/{rel}", r.label) })
+}
+
+/// 当前所有根目录的绝对路径（数据库清理时以它为准）
+fn root_paths(cfg: &Config) -> Vec<String> {
+    cfg.roots.iter().map(|r| r.path.to_string_lossy().into_owned()).collect()
+}
+
+/// 尚未设置根目录时显示的占位页（点击右上角 ⚙ 设置）；__LANG__、__TEXT__ 由 placeholder_html 替换
+const PLACEHOLDER_HTML: &str = r#"<!DOCTYPE html>
+<html lang="__LANG__"><head><meta charset="utf-8"><title>DocDesk</title>
+<style>
+html,body{height:100%;margin:0}
+body{display:flex;align-items:center;justify-content:center;text-align:center;
+  font:15px/1.7 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;background:#fff;color:#57606a}
+@media (prefers-color-scheme: dark){body{background:#0d1117;color:#9198a1}}
+</style></head>
+<body><div>__TEXT__</div></body></html>"#;
+
+fn placeholder_html(lang: explorer::i18n::Lang) -> String {
+    PLACEHOLDER_HTML
+        .replace("__LANG__", lang.code())
+        .replace("__TEXT__", explorer::i18n::tr(lang, "placeholder"))
+}
+
+/// 生成注入脚本：把齿轮按钮的标题替换为当前语言的「设置」
+fn inject_js(lang: explorer::i18n::Lang) -> String {
+    let title = serde_json::to_string(explorer::i18n::tr(lang, "s.title")).unwrap_or_else(|_| "\"设置\"".into());
+    INJECT_JS.replace("__SETTINGS_JSON__", &title)
+}
+
+/// 注入到主窗口（explorer.html）顶部栏右侧的齿轮图标按钮（__SETTINGS_JSON__ 为本地化的「设置」）
+const INJECT_JS: &str = r#"
+(function () {
+  if (window.top !== window) return;
+  window.DOC_READER_APP = true; // 告诉页面当前运行在 UI 应用中
+  const add = () => {
+    if (document.getElementById("explorer-settings-btn")) return;
+    const b = document.createElement("button");
+    b.id = "explorer-settings-btn";
+    b.textContent = "⚙";
+    b.title = __SETTINGS_JSON__;
+    b.setAttribute("aria-label", __SETTINGS_JSON__);
+    b.style.cssText = "margin-left:6px;width:30px;height:28px;padding:0;border:1px solid transparent;" +
+      "border-radius:6px;background:transparent;font-size:17px;line-height:1;cursor:pointer;" +
+      "color:inherit;flex-shrink:0";
+    b.onmouseenter = () => { b.style.background = "rgba(127,127,127,.18)"; };
+    b.onmouseleave = () => { b.style.background = "transparent"; };
+    b.onclick = () => { location.href = "app://settings"; };
+    const header = document.querySelector("header");
+    if (header) {
+      header.appendChild(b);
+    } else {
+      b.style.cssText += ";position:fixed;top:8px;right:10px;z-index:2147483647";
+      document.body.appendChild(b);
+    }
+  };
+  if (document.body) add(); else document.addEventListener("DOMContentLoaded", add);
+})();
+"#;
+
+/// 事件循环的用户事件：所有 UI 操作都回到主线程处理
+enum UserEvent {
+    /// 索引完成，主窗口加载新的 URL
+    Reload(String),
+    /// 主窗口页面发出的 app:// 导航请求
+    MainNav(String),
+    /// 设置窗口页面发出的 app:// 导航请求
+    SettingsNav(String),
+    /// 内容区全屏窗口页面发出的 app:// 导航请求
+    FullviewNav(String),
+    /// 调试：查询主窗口状态（仅自测使用）
+    Debug,
+}
+
+struct SettingsWindow {
+    window: Window,
+    webview: WebView,
+}
+
+/// 内容区全屏窗口：整个屏幕全屏，只显示当前文档的内容
+struct FullviewWindow {
+    window: Window,
+    webview: WebView,
+}
+
+/// 页面保存请求：路径键（标签/相对路径）与完整内容
+#[derive(serde::Deserialize)]
+struct SaveRequest {
+    path: String,
+    content: String,
+}
+
+/// 自定义协议 doc-reader://localhost/save：页面用 POST（text/plain，JSON 正文）提交编辑内容
+/// 自定义协议 doc-reader://localhost 的统一入口：
+/// GET  /app          GUI 页面（按层加载的 HTML）
+/// GET  /mermaid.js   Mermaid 脚本
+/// GET  /tree?path=   某个目录的直接子项
+/// GET  /file?path=   某个文件的正文
+/// POST /op           文件管理操作；其他 POST 为保存文档
+fn save_protocol(
+    shared: Arc<Mutex<Config>>,
+    store: SharedStore,
+) -> impl Fn(WebViewId, Request<Vec<u8>>) -> Response<Cow<'static, [u8]>> + Send + Sync + 'static {
+    move |_id, req| {
+        if req.method().as_str() == "GET" {
+            return get_response(&shared, &store, req.uri().path(), req.uri().query().unwrap_or(""));
+        }
+        let (status, json) = match req.uri().path() {
+            "/op" => handle_op(&shared, &store, req.method().as_str(), req.body()),
+            "/lists" => handle_lists(&shared, &store, req.method().as_str(), req.body()),
+            _ => handle_save(&shared, req.method().as_str(), req.body()),
+        };
+        reply(status, "application/json; charset=utf-8", json.into_bytes())
+    }
+}
+
+fn reply(status: u16, content_type: &str, body: Vec<u8>) -> Response<Cow<'static, [u8]>> {
+    Response::builder()
+        .status(status)
+        .header("Content-Type", content_type)
+        .header("Access-Control-Allow-Origin", "*")
+        .body(Cow::Owned(body))
+        .unwrap_or_else(|_| Response::new(Cow::Borrowed(&b""[..])))
+}
+
+/// 在数据库上执行操作；数据库不可用时返回错误
+fn with_store<T>(store: &SharedStore, f: impl FnOnce(&mut Store) -> anyhow::Result<T>) -> anyhow::Result<T> {
+    let mut guard = store.lock().map_err(|_| anyhow!("内部错误"))?;
+    let db = guard.as_mut().ok_or_else(|| anyhow!("数据库不可用"))?;
+    f(db)
+}
+
+/// 收藏 / 最近浏览请求（由页面调用）
+#[derive(serde::Deserialize)]
+struct ListRequest {
+    op: String,
+    #[serde(default)]
+    path: String,
+    #[serde(default)]
+    title: String,
+    #[serde(default)]
+    on: bool,
+}
+
+fn handle_lists(shared: &Mutex<Config>, store: &SharedStore, method: &str, body: &[u8]) -> (u16, String) {
+    let fail = |msg: String| serde_json::json!({"ok": false, "error": msg}).to_string();
+    if method != "POST" {
+        return (405, fail("只支持 POST".into()));
+    }
+    let Ok(req) = serde_json::from_slice::<ListRequest>(body) else {
+        return (400, fail("请求格式错误".into()));
+    };
+    let cfg = match shared.lock() {
+        Ok(c) => c.clone(),
+        Err(_) => return (500, fail("内部错误".into())),
+    };
+    // 只接受属于当前索引根目录的路径
+    let Some((root, rel)) = to_key(&cfg, &req.path) else {
+        return (400, fail("路径不属于任何索引目录".into()));
+    };
+    let result = with_store(store, |db| match req.op.as_str() {
+        "recent" => db.add_recent(&root, &rel, &req.title, cfg.recent_max),
+        "fav" => db.set_favorite(&root, &rel, &req.title, req.on),
+        "title" => db.set_title(&root, &rel, &req.title),
+        "drop" => db.drop_path(&root, &rel),
+        other => Err(anyhow!("未知操作：{other}")),
+    });
+    match result {
+        Ok(()) => (200, serde_json::json!({"ok": true}).to_string()),
+        Err(e) => {
+            log(&format!("收藏/最近浏览保存失败 {}: {e:#}", req.op));
+            (200, fail(format!("{e:#}")))
+        }
+    }
+}
+
+fn get_response(shared: &Mutex<Config>, store: &SharedStore, path: &str, query: &str) -> Response<Cow<'static, [u8]>> {
+    const TEXT: &str = "text/plain; charset=utf-8";
+    const JSON: &str = "application/json; charset=utf-8";
+    let cfg = match shared.lock() {
+        Ok(c) => c.clone(),
+        Err(_) => return reply(500, TEXT, "内部错误".into()),
+    };
+    let rel = url::form_urlencoded::parse(query.as_bytes())
+        .find(|(k, _)| k == "path")
+        .map(|(_, v)| v.into_owned())
+        .unwrap_or_default();
+    match path {
+        "/app" => {
+            let generated = chrono::Local::now().format("%Y-%m-%d %H:%M").to_string();
+            match render::app_html(&cfg, &generated) {
+                Ok(html) => reply(200, "text/html; charset=utf-8", html.into_bytes()),
+                Err(e) => reply(500, TEXT, format!("{e:#}").into_bytes()),
+            }
+        }
+        "/lists" => {
+            // 读取前清理已不属于任何索引根目录的记录（例如根目录已在设置中移除）
+            let roots = root_paths(&cfg);
+            let lists = with_store(store, |db| {
+                db.prune_roots(&roots)?;
+                Ok((db.recent(cfg.recent_max)?, db.favorites()?))
+            });
+            // 数据库记录 → 页面路径（使用当前标签）；根目录已不存在的记录不返回
+            let to_json = |rows: Vec<explorer::store::Row>| -> Vec<serde_json::Value> {
+                rows.into_iter()
+                    .filter_map(|r| {
+                        to_label(&cfg, &r.root, &r.rel)
+                            .map(|path| json!({ "path": path, "title": r.title, "t": r.t }))
+                    })
+                    .collect()
+            };
+            let body = match lists {
+                Ok((recent, favs)) => json!({ "recent": to_json(recent), "favs": to_json(favs) }),
+                Err(e) => {
+                    log(&format!("读取收藏/最近浏览失败: {e:#}"));
+                    json!({ "recent": [], "favs": [] })
+                }
+            };
+            reply(200, JSON, body.to_string().into_bytes())
+        }
+        "/mermaid.js" => reply(200, "application/javascript; charset=utf-8", render::mermaid_js().as_bytes().to_vec()),
+        "/tree" => {
+            let body = match scan::list_children(&cfg, &rel) {
+                Ok(children) => json!({ "children": children }),
+                Err(e) => json!({ "children": [], "error": format!("{e:#}") }),
+            };
+            reply(200, JSON, body.to_string().into_bytes())
+        }
+        "/file" => {
+            let body = match scan::read_content(&cfg, &rel) {
+                Ok(scan::Content::Text(text)) => json!({ "text": text }),
+                Ok(scan::Content::Note(note)) => json!({ "note": note }),
+                Err(e) => json!({ "note": format!("{e:#}") }),
+            };
+            reply(200, JSON, body.to_string().into_bytes())
+        }
+        _ => reply(404, TEXT, b"not found".to_vec()),
+    }
+}
+
+fn handle_save(shared: &Mutex<Config>, method: &str, body: &[u8]) -> (u16, String) {
+    let fail = |msg: String| serde_json::json!({"ok": false, "error": msg}).to_string();
+    if method != "POST" {
+        return (405, fail("只支持 POST".into()));
+    }
+    let Ok(req) = serde_json::from_slice::<SaveRequest>(body) else {
+        return (400, fail("请求格式错误".into()));
+    };
+    let cfg = match shared.lock() {
+        Ok(c) => c.clone(),
+        Err(_) => return (500, fail("内部错误".into())),
+    };
+    match save::write_document(&cfg.roots, &cfg.extensions, &req.path, &req.content) {
+        Ok(p) => {
+            log(&format!("已保存: {}", p.display()));
+            (200, serde_json::json!({"ok": true}).to_string())
+        }
+        Err(e) => {
+            log(&format!("保存失败 {}: {e:#}", req.path));
+            (200, fail(format!("{e:#}")))
+        }
+    }
+}
+
+/// 文件管理请求：op = mkdir / mkfile / rename / delete / move
+#[derive(serde::Deserialize)]
+struct OpRequest {
+    op: String,
+    #[serde(default)]
+    path: String,
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    dest: String,
+}
+
+fn handle_op(shared: &Mutex<Config>, store: &SharedStore, method: &str, body: &[u8]) -> (u16, String) {
+    let fail = |msg: String| serde_json::json!({"ok": false, "error": msg}).to_string();
+    if method != "POST" {
+        return (405, fail("只支持 POST".into()));
+    }
+    let Ok(req) = serde_json::from_slice::<OpRequest>(body) else {
+        return (400, fail("请求格式错误".into()));
+    };
+    let cfg = match shared.lock() {
+        Ok(c) => c.clone(),
+        Err(_) => return (500, fail("内部错误".into())),
+    };
+    let result: anyhow::Result<String> = match req.op.as_str() {
+        "mkdir" => save::create_dir(&cfg.roots, &req.path, &req.name),
+        "mkfile" => save::create_file(&cfg.roots, &cfg.extensions, &req.path, &req.name),
+        "rename" => save::rename(&cfg.roots, &cfg.extensions, &req.path, &req.name),
+        "delete" => save::delete(&cfg.roots, &req.path).map(|_| String::new()),
+        "move" => save::move_into(&cfg.roots, &req.path, &req.dest),
+        other => Err(anyhow::anyhow!("未知操作：{other}")),
+    };
+    match result {
+        Ok(new_path) => {
+            log(&format!("文件操作 {}: {} → {}", req.op, req.path, new_path));
+            // 收藏 / 最近浏览同步：改名、移动更新路径，删除移除记录
+            let synced = match (req.op.as_str(), to_key(&cfg, &req.path), to_key(&cfg, &new_path)) {
+                ("rename" | "move", Some(old), Some(new)) => {
+                    with_store(store, |db| db.remap_path((&old.0, &old.1), (&new.0, &new.1)))
+                }
+                ("delete", Some(old), _) => with_store(store, |db| db.drop_path(&old.0, &old.1)),
+                _ => Ok(()),
+            };
+            if let Err(e) = synced {
+                log(&format!("同步收藏/最近浏览失败: {e:#}"));
+            }
+            // 页面按层加载，操作结果由页面本地更新，不需要重新索引
+            (200, serde_json::json!({"ok": true, "path": new_path}).to_string())
+        }
+        Err(e) => {
+            log(&format!("文件操作失败 {} {}: {e:#}", req.op, req.path));
+            (200, fail(format!("{e:#}")))
+        }
+    }
+}
+
+struct Ui {
+    cfg: Config,
+    /// 与自定义协议共享的配置（设置变化时同步更新）
+    shared_cfg: Arc<Mutex<Config>>,
+    /// 收藏与最近浏览数据库
+    store: SharedStore,
+    /// 内容区全屏窗口（同一时间最多一个）
+    fullview: Option<FullviewWindow>,
+    /// 把新配置发给后台索引线程
+    tx: mpsc::Sender<Config>,
+    proxy: EventLoopProxy<UserEvent>,
+    window: Window,
+    webview: WebView,
+    settings: Option<SettingsWindow>,
+
+    /// 自测步骤计数
+    dbg_step: u8,
+}
+
+/// GUI 页面地址：由自定义协议实时生成（只含每个根目录的第一层，其余按需读取）
+const APP_PAGE_URL: &str = "doc-reader://localhost/app";
+
+fn send_reload(proxy: &EventLoopProxy<UserEvent>) {
+    let _ = proxy.send_event(UserEvent::Reload(APP_PAGE_URL.into()));
+}
+
+/// 后台线程：等待配置变更或定时到期。
+/// 收到新配置 → 立即更新指纹并刷新页面；定时到期 → 比较指纹，变化时刷新页面。
+fn spawn_watcher(cfg: Config, mut last_fp: u64, rx: Receiver<Config>, proxy: EventLoopProxy<UserEvent>) {
+    thread::spawn(move || {
+        let mut cfg = cfg;
+        log(&format!("每 {} 分钟检查一次是否需要重新索引", cfg.interval.as_secs() / 60));
+        loop {
+            match rx.recv_timeout(cfg.interval) {
+                Ok(new_cfg) => {
+                    cfg = new_cfg;
+                    log(&format!("配置已更新，根目录 {} 个", cfg.roots.len()));
+                    match scan::fingerprint(&cfg) {
+                        Ok(fp) => {
+                            last_fp = fp;
+                            send_reload(&proxy);
+                        }
+                        Err(e) => log(&format!("读取目录失败: {e:#}")),
+                    }
+                }
+                Err(RecvTimeoutError::Timeout) => {
+                    if cfg.root_is_set() && changed(&cfg, &mut last_fp) {
+                        send_reload(&proxy);
+                    }
+                }
+                Err(RecvTimeoutError::Disconnected) => break,
+            }
+        }
+    });
+}
+
+/// 把 JSON 嵌入 <script>，防止 </script> 提前闭合
+fn script_json(value: &serde_json::Value) -> String {
+    serde_json::to_string(value)
+        .unwrap_or_else(|_| "null".into())
+        .replace("</", "<\\/")
+}
+
+/// 导航回调：只拦截 app:// 地址，其余放行
+fn intercept(proxy: EventLoopProxy<UserEvent>, make: fn(String) -> UserEvent) -> impl Fn(String) -> bool + 'static {
+    move |url: String| {
+        if url.starts_with(APP_SCHEME) {
+            let _ = proxy.send_event(make(url));
+            false
+        } else {
+            true
+        }
+    }
+}
+
+/// 解析 `app://save?root=...&intervalMinutes=...` 形式的表单提交
+/// 读取 app:// 地址中的查询参数
+fn query_value(url: &str, key: &str) -> Option<String> {
+    url::Url::parse(url)
+        .ok()?
+        .query_pairs()
+        .find(|(k, _)| k == key)
+        .map(|(_, v)| v.into_owned())
+}
+
+fn settings_from_url(url: &str) -> Result<SettingsInput> {
+    let parsed = url::Url::parse(url).context("无法解析设置地址")?;
+    let get = |key: &str| -> Result<String> {
+        parsed
+            .query_pairs()
+            .find(|(k, _)| k == key)
+            .map(|(_, v)| v.into_owned())
+            .ok_or_else(|| anyhow!("表单缺少字段 {key}"))
+    };
+    let interval_minutes: u64 = get("intervalMinutes")?
+        .trim()
+        .parse()
+        .map_err(|_| anyhow!("定时检查间隔必须是整数（分钟）"))?;
+    let max_size_kb: u64 = get("maxSizeKb")?
+        .trim()
+        .parse()
+        .map_err(|_| anyhow!("单文件嵌入上限必须是整数（KB）"))?;
+    let recent_max: u64 = get("recentMax")?
+        .trim()
+        .parse()
+        .map_err(|_| anyhow!("最近浏览数量必须是整数"))?;
+    // 根目录可能出现多次（每个目录一个 root 参数）
+    let roots: Vec<String> = parsed
+        .query_pairs()
+        .filter(|(k, _)| k == "root")
+        .map(|(_, v)| v.into_owned())
+        .collect();
+    Ok(SettingsInput {
+        roots,
+        interval_minutes,
+        theme: get("theme")?,
+        max_size_kb,
+        recent_max,
+        extensions: get("extensions")?,
+        log_dir: get("logDir")?,
+        // 旧表单可能没有该字段，缺省为跟随系统
+        language: parsed
+            .query_pairs()
+            .find(|(k, _)| k == "language")
+            .map(|(_, v)| v.into_owned())
+            .unwrap_or_default(),
+    })
+}
+
+impl Ui {
+    fn open_settings(&mut self, target: &EventLoopWindowTarget<UserEvent>) {
+        if let Some(s) = &self.settings {
+            s.window.set_focus();
+            return;
+        }
+        let init = serde_json::json!({
+            "roots": self.cfg.roots.iter().map(|r| r.path.to_string_lossy().into_owned()).collect::<Vec<_>>(),
+            "maxRoots": explorer::config::MAX_ROOTS,
+            "intervalMinutes": self.cfg.interval.as_secs() / 60,
+            "theme": self.cfg.theme.as_str(),
+            "maxSizeKb": self.cfg.max_size / 1024,
+            "recentMax": self.cfg.recent_max,
+            "extensions": self.cfg.extensions.iter().cloned().collect::<Vec<_>>().join(", "),
+            "logDir": self.cfg.log_dir.to_string_lossy(),
+            "language": self.cfg.lang_setting.map(|l| l.code()).unwrap_or("auto"),
+            "lang": self.cfg.lang.code(),
+            "i18n": explorer::i18n::table(self.cfg.lang),
+        });
+        let html = SETTINGS_HTML.replacen("/*__INIT__*/null", &script_json(&init), 1);
+
+        let result: Result<SettingsWindow> = (|| {
+            let window = WindowBuilder::new()
+                .with_title(explorer::i18n::tr(self.cfg.lang, "s.title"))
+                .with_inner_size(LogicalSize::new(500.0, 620.0))
+                .with_min_inner_size(LogicalSize::new(440.0, 460.0))
+                .with_resizable(true)
+                .build(target)?;
+            let webview = WebViewBuilder::new()
+                .with_html(&html)
+                .with_navigation_handler(intercept(self.proxy.clone(), UserEvent::SettingsNav))
+                .build(&window)?;
+            Ok(SettingsWindow { window, webview })
+        })();
+
+        match result {
+            Ok(s) => {
+                let size = s.window.inner_size();
+                self.settings = Some(s);
+                log(&format!("设置窗口已打开（{}×{} 物理像素）", size.width, size.height));
+            }
+            Err(e) => log(&format!("打开设置窗口失败: {e:#}")),
+        }
+    }
+
+    fn eval_settings(&self, script: &str) {
+        if let Some(s) = &self.settings {
+            if let Err(e) = s.webview.evaluate_script(script) {
+                log(&format!("设置页面通信失败: {e}"));
+            }
+        }
+    }
+
+    /// 处理设置页面的导航请求：app://pick-root / app://cancel / app://save?...
+    fn on_settings_nav(&mut self, url: &str) {
+        let action = url::Url::parse(url)
+            .ok()
+            .and_then(|u| u.host_str().map(str::to_string))
+            .unwrap_or_default();
+        match action.as_str() {
+            "pick-log" => {
+                let picked = rfd::FileDialog::new()
+                    .set_directory(&self.cfg.log_dir)
+                    .pick_folder();
+                if let Some(p) = picked {
+                    let js = format!(
+                        "onLogDirPicked({})",
+                        serde_json::to_string(&p.to_string_lossy()).unwrap_or_default()
+                    );
+                    self.eval_settings(&js);
+                }
+            }
+            "pick-root" => {
+                // 第 index 行的「选择…」：默认定位到该行当前目录；空行时定位到已设置的最后一个目录或 home
+                let index: usize = url::Url::parse(url)
+                    .ok()
+                    .and_then(|u| u.query_pairs().find(|(k, _)| k == "index").and_then(|(_, v)| v.parse().ok()))
+                    .unwrap_or(0);
+                let start = self
+                    .cfg
+                    .roots
+                    .last()
+                    .map(|r| r.path.clone())
+                    .or_else(dirs::home_dir)
+                    .unwrap_or_default();
+                let picked = rfd::FileDialog::new().set_directory(&start).pick_folder();
+                if let Some(p) = picked {
+                    let js = format!(
+                        "onRootPicked({index}, {})",
+                        serde_json::to_string(&p.to_string_lossy()).unwrap_or_default()
+                    );
+                    self.eval_settings(&js);
+                }
+            }
+            "cancel" => self.settings = None,
+            "save" => self.save_settings(url),
+            other => log(&format!("未知设置动作: {other}")),
+        }
+    }
+
+    fn save_settings(&mut self, url: &str) {
+        let result: Result<Config> = (|| {
+            let input = settings_from_url(url)?;
+            let new_cfg = self.cfg.with_settings(&input)?;
+            new_cfg.save()?;
+            Ok(new_cfg)
+        })();
+
+        match result {
+            Ok(new_cfg) => {
+                if new_cfg.log_dir != self.cfg.log_dir {
+                    // 日志目录变化：切换到新目录（init_log 会在新位置继续写日志）
+                    if let Err(e) = explorer::init_log(&new_cfg.log_dir) {
+                        log(&format!("切换日志目录失败: {e:#}"));
+                    }
+                }
+                log(&format!("设置已保存到 {}", new_cfg.config_path.display()));
+                self.cfg = new_cfg.clone();
+                if let Ok(mut g) = self.shared_cfg.lock() {
+                    *g = new_cfg.clone();
+                }
+                let _ = self.tx.send(new_cfg);
+                // 保存成功后关闭设置窗口，索引完成后主窗口会自动刷新
+                self.settings = None;
+            }
+            Err(e) => {
+                let text = format!("{e:#}");
+                let js = format!(
+                    "onSaveResult(false, {})",
+                    serde_json::to_string(&text).unwrap_or_default()
+                );
+                self.eval_settings(&js);
+            }
+        }
+    }
+
+    /// 打开内容区全屏窗口：整个屏幕全屏，页面地址带 ?view=<路径>，只显示该文档
+    fn open_fullview(&mut self, target: &EventLoopWindowTarget<UserEvent>, path: &str) {
+        if let Some(f) = &self.fullview {
+            f.window.set_focus();
+            return;
+        }
+        let result: Result<FullviewWindow> = (|| {
+            let mut url = url::Url::parse(APP_PAGE_URL)?;
+            url.query_pairs_mut().append_pair("view", path);
+            let window = WindowBuilder::new()
+                .with_title("DocDesk")
+                .with_fullscreen(Some(Fullscreen::Borderless(None)))
+                .build(target)?;
+            let webview = WebViewBuilder::new()
+                .with_url(url.as_str())
+                .with_initialization_script(&inject_js(self.cfg.lang))
+                .with_navigation_handler(intercept(self.proxy.clone(), UserEvent::FullviewNav))
+                .with_custom_protocol("doc-reader".into(), save_protocol(self.shared_cfg.clone(), self.store.clone()))
+                .build(&window)?;
+            Ok(FullviewWindow { window, webview })
+        })();
+        match result {
+            Ok(f) => {
+                self.fullview = Some(f);
+                log(&format!("已打开内容区全屏窗口: {path}"));
+            }
+            Err(e) => log(&format!("打开内容区全屏窗口失败: {e:#}")),
+        }
+    }
+
+    /// 关闭内容区全屏窗口（主窗口不受影响）
+    fn close_fullview(&mut self) {
+        if self.fullview.take().is_some() {
+            log("已关闭内容区全屏窗口");
+        }
+    }
+
+    fn handle(&mut self, event: UserEvent, target: &EventLoopWindowTarget<UserEvent>) {
+        match event {
+            UserEvent::Reload(url) => {
+                if let Err(e) = self.webview.load_url(&url) {
+                    log(&format!("刷新页面失败: {e}"));
+                }
+            }
+            UserEvent::MainNav(url) => {
+                if url.trim_start_matches(APP_SCHEME).starts_with("settings") {
+                    log("点击「设置」，准备打开设置窗口");
+                    self.open_settings(target);
+                } else if url.trim_start_matches(APP_SCHEME).starts_with("fullview") {
+                    if self.window.fullscreen().is_some() {
+                        // 主窗口已是全屏：直接在主窗口内切换为内容区模式，避免再开一个全屏窗口（macOS 会表现为两个窗口）
+                        let _ = self.webview.evaluate_script("window.__contentFs && window.__contentFs(true)");
+                    } else {
+                        let path = query_value(&url, "path").unwrap_or_default();
+                        self.open_fullview(target, &path);
+                    }
+                } else {
+                    log(&format!("未知主窗口动作: {url}"));
+                }
+            }
+            UserEvent::SettingsNav(url) => self.on_settings_nav(&url),
+            UserEvent::FullviewNav(url) => {
+                if url.trim_start_matches(APP_SCHEME).starts_with("fullview-close") {
+                    self.close_fullview();
+                }
+            }
+            UserEvent::Debug => {
+                // 自测步骤：0 进入内容区全屏；1 检查全屏界面与顶部按钮；2 模拟 Esc；3 检查已退出全屏
+                let step = self.dbg_step;
+                self.dbg_step += 1;
+                match step {
+                    0 => {
+                        // 先打开一篇文档，再点击内容区全屏
+                        // 页面按层加载：先沿路径读取自测用到的文档所在目录，再打开
+                        let _ = self.webview.evaluate_script(
+                            "Promise.all([ensureNode('docs/TVO-10949/draft/HLD.md'), ensureNode('docs/tools/superpowers/superpowers-guide.md'), ensureNode('docs/Mac/INDEX.md')]).then(() => showFile(NODE_BY_PATH.get('docs/TVO-10949/draft/HLD.md')))",
+                        );
+                    }
+                    1 => {
+                        let _ = self.webview.evaluate_script("document.getElementById('fullscreen').click()");
+                    }
+                    2 => match &self.fullview {
+                        Some(fv) => {
+                            let js = "JSON.stringify({fs: document.body.classList.contains('fs'), view: location.search, head: document.getElementById('viewer-head').textContent})";
+                            let _ = fv.webview.evaluate_script_with_callback(js, |r| {
+                                log(&format!("[调试] 内容区全屏窗口: {r}"));
+                            });
+                        }
+                        None => log("[调试] 内容区全屏窗口未打开"),
+                    },
+                    3 => {
+                        if let Some(fv) = &self.fullview {
+                            let _ = fv.webview.evaluate_script("document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape'}))");
+                        }
+                    }
+                    6 => {
+                        // 打开含 Mermaid 流程图的文档
+                        let _ = self.webview.evaluate_script("showFile(NODE_BY_PATH.get('docs/TVO-10949/draft/HLD.md'))");
+                    }
+                    8 => {
+                        // 逐个解析 HLD.md 里的 Mermaid 代码块，记录每个的错误信息（结果存到 window.__mm）
+                        let js = "(async () => { const src = DATA.files['docs/TVO-10949/draft/HLD.md'] || ''; const blocks = [...src.matchAll(/^```mermaid\\s*\\n([\\s\\S]*?)\\n```/gm)].map((m) => m[1]); const out = []; for (let i = 0; i < blocks.length; i++) { try { await mermaid.parse(blocks[i]); } catch (e) { out.push({i: i, err: String(e && (e.message || e.str || e)).slice(0, 300), head: blocks[i].split('\\n').slice(0, 2).join(' | ')}); } } window.__mm = JSON.stringify({blocks: blocks.length, errors: out}); })()";
+                        let _ = self.webview.evaluate_script(js);
+                    }
+                    9 => {
+                        let js = "window.__mm || 'not ready'";
+                        let _ = self.webview.evaluate_script_with_callback(js, |r| {
+                            log(&format!("[调试] Mermaid 解析: {r}"));
+                        });
+                    }
+                    7 => {
+                        let js = "JSON.stringify({svg: document.querySelectorAll('#rendered svg').length, errorSvg: [...document.querySelectorAll('#rendered svg')].filter((s) => s.textContent.includes('Syntax error')).length, mermaidLoaded: typeof mermaid !== 'undefined'})";
+                        let _ = self.webview.evaluate_script_with_callback(js, |r| {
+                            log(&format!("[调试] Mermaid 渲染: {r}"));
+                        });
+                    }
+                    5 => {
+                        // 最近浏览 / 收藏：打开文档 → 收藏 → 切换标签 → 检查结果，最后清理测试数据
+                        let js = "(() => { const f = NODE_BY_PATH.get('docs/tools/superpowers/superpowers-guide.md'); showFile(f); const recentAfterOpen = recent.length; const title = recent[0] && recent[0].title; toggleFav(f); const favCount = favs.length; const btn = $('fav').textContent; document.querySelector('#tabs .tab[data-tab=recent]').click(); const rows = document.querySelectorAll('#doclist tbody tr').length; const tab = state.tab; document.querySelector('#tabs .tab[data-tab=fav]').click(); const favRows = document.querySelectorAll('#doclist tbody tr').length; toggleFav(f); const emptyAfterDel = document.getElementById('doclist').textContent.includes('暂无收藏'); toggleFav(f); const rowsAfterAdd = document.querySelectorAll('#doclist tbody tr').length; const addedShown = document.getElementById('doclist').textContent.includes(f.name || '') && !document.getElementById('doclist').textContent.includes('暂无收藏'); toggleFav(f); recent = recent.filter((r) => r.path !== f.path); saveLists(); if (LAZY) post({ op: 'drop', path: f.path }); document.querySelector('#tabs .tab[data-tab=dir]').click(); return JSON.stringify({recentAfterOpen, title, favCount, btn, recentRows: rows, tab, favRows, emptyAfterDel, rowsAfterAdd, addedShown}); })()";
+                        let _ = self.webview.evaluate_script_with_callback(js, |r| {
+                            log(&format!("[调试] 最近浏览/收藏: {r}"));
+                        });
+                    }
+                    4 => {
+                        // 模拟拖动分隔条：按下 → 向下移动到距顶部 300px → 松开
+                        let js = "(() => { const list = document.getElementById('filelist'); const sp = document.getElementById('splitter'); const top = document.getElementById('right').getBoundingClientRect().top; const before = list.offsetHeight; sp.dispatchEvent(new MouseEvent('mousedown', {bubbles: true, clientY: top + before})); document.dispatchEvent(new MouseEvent('mousemove', {clientY: top + 300})); document.dispatchEvent(new MouseEvent('mouseup', {})); const sb = document.getElementById('sidebar'); const grip = document.getElementById('sidebar-grip'); const gr = grip.getBoundingClientRect(); const sbStart = sb.getBoundingClientRect().left; grip.dispatchEvent(new MouseEvent('mousedown', {bubbles: true, clientX: gr.left + 3})); document.dispatchEvent(new MouseEvent('mousemove', {clientX: 5000})); document.dispatchEvent(new MouseEvent('mouseup', {})); const wideVar = document.documentElement.style.getPropertyValue('--side-w'); grip.dispatchEvent(new MouseEvent('mousedown', {bubbles: true, clientX: gr.left + 3})); document.dispatchEvent(new MouseEvent('mousemove', {clientX: sbStart + 50})); document.dispatchEvent(new MouseEvent('mouseup', {})); const narrowVar = document.documentElement.style.getPropertyValue('--side-w'); return JSON.stringify({before: before, after: list.offsetHeight, sidebarWideDrag: wideVar, sidebarNarrowDrag: narrowVar, half: Math.floor(window.innerWidth / 2)}); })()";
+                        let _ = self.webview.evaluate_script_with_callback(js, |r| {
+                            log(&format!("[调试] 分隔条拖动: {r}"));
+                        });
+                    }
+                    10 => {
+                        // 内容区最大化：点击工具栏「最大化」
+                        let _ = self.webview.evaluate_script("document.getElementById('max').click()");
+                    }
+                    11 => {
+                        let js = "JSON.stringify({max: document.body.classList.contains('max'), sidebarHidden: getComputedStyle(document.getElementById('sidebar')).display === 'none', headerHidden: getComputedStyle(document.querySelector('header')).display === 'none', viewerShown: getComputedStyle(document.getElementById('viewer')).display !== 'none', btn: document.getElementById('max').textContent})";
+                        let _ = self.webview.evaluate_script_with_callback(js, |r| {
+                            log(&format!("[调试] 内容区最大化: {r}"));
+                        });
+                    }
+                    12 => {
+                        // 再点一次还原
+                        let _ = self.webview.evaluate_script("document.getElementById('max').click()");
+                    }
+                    13 => {
+                        // 文件列表：图标模式 / 列表模式 / 隐藏与显示
+                        let js = "(() => { document.getElementById('view-icon').click(); const cards = document.querySelectorAll('#filelist .card').length; const iconOn = document.getElementById('view-icon').classList.contains('on'); document.getElementById('view-list').click(); const rows = document.querySelectorAll('#filelist tbody tr').length; document.getElementById('list-toggle').click(); const hiddenDisp = getComputedStyle(document.getElementById('filelist')).display; const hiddenLabel = document.getElementById('list-toggle').textContent; document.getElementById('list-toggle').click(); const shownDisp = getComputedStyle(document.getElementById('filelist')).display; return JSON.stringify({cards, iconOn, rows, hiddenDisp, hiddenLabel, shownDisp}); })()";
+                        let _ = self.webview.evaluate_script_with_callback(js, |r| {
+                            log(&format!("[调试] 文件列表: {r}"));
+                        });
+                    }
+                    14 => {
+                        // 保存协议：不存在的文件与越界路径都应被拒绝（返回 ok:false），验证页面能经自定义协议与 Rust 通信
+                        let js = "window.__saveTest = 'pending'; Promise.all([fetch('doc-reader://localhost/save', {method: 'POST', headers: {'Content-Type': 'text/plain'}, body: JSON.stringify({path: 'docs/no-such-file.md', content: 'x'})}).then(r => r.text()), fetch('doc-reader://localhost/save', {method: 'POST', headers: {'Content-Type': 'text/plain'}, body: JSON.stringify({path: 'docs/../Cargo.toml', content: 'x'})}).then(r => r.text())]).then(v => { window.__saveTest = JSON.stringify(v); }).catch(e => { window.__saveTest = 'ERR ' + e; });";
+                        let _ = self.webview.evaluate_script(js);
+                    }
+                    15 => {
+                        let _ = self.webview.evaluate_script_with_callback("String(window.__saveTest)", |r| {
+                            log(&format!("[调试] 保存协议: {r}"));
+                        });
+                    }
+                    16 => {
+                        // 编辑流程：修改后切换文档弹出确认框；「放弃修改」后继续切换（测试不写入文件）
+                        let js = "(() => { showFile(NODE_BY_PATH.get('docs/TVO-10949/draft/HLD.md')); state.mode = 'source'; renderViewer(); const ta = document.getElementById('editor'); const hidden0 = document.getElementById('save-btn').classList.contains('hidden'); ta.value = ta.value + ' '; ta.dispatchEvent(new Event('input')); const shown = !document.getElementById('save-btn').classList.contains('hidden'); const before = state.file; showFile(NODE_BY_PATH.get('docs/Mac/INDEX.md')); const dialog = !!document.getElementById('save-ask'); const blocked = state.file === before; document.querySelectorAll('#save-ask button')[1].click(); const discarded = state.file && state.file.path === 'docs/Mac/INDEX.md'; ta && (ta.value = ta.value); return JSON.stringify({editor: !!ta, hidden0, shown, dialog, blocked, discarded, dialogGone: !document.getElementById('save-ask')}); })()";
+                        let _ = self.webview.evaluate_script_with_callback(js, |r| {
+                            log(&format!("[调试] 编辑流程: {r}"));
+                        });
+                    }
+                    17 => {
+                        // 放弃修改后切回源码：应显示原文，而不是被放弃的草稿（测试后不写入文件）
+                        let js = "(() => { const path = 'docs/TVO-10949/draft/HLD.md'; showFile(NODE_BY_PATH.get(path)); state.mode = 'source'; renderViewer(); const ta = document.getElementById('editor'); ta.value = ta.value + ' DRAFT'; ta.dispatchEvent(new Event('input')); document.getElementById('mode-render').click(); document.querySelectorAll('#save-ask button')[1].click(); document.getElementById('mode-source').click(); const back = document.getElementById('editor'); const restored = back && back.value === DATA.files[path]; return JSON.stringify({restored, mode: state.mode}); })()";
+                        let _ = self.webview.evaluate_script_with_callback(js, |r| {
+                            log(&format!("[调试] 放弃后切回: {r}"));
+                        });
+                    }
+                    18 => {
+                        // 文件管理协议：在 docs 下建临时目录，依次新建 / 非法扩展名 / 重命名 / 移动 / 删除，最后全部清理
+                        let js = "(async () => { const post = (b) => fetch('doc-reader://localhost/op', {method: 'POST', headers: {'Content-Type': 'text/plain'}, body: JSON.stringify(b)}).then(r => r.json()); const out = []; out.push(await post({op: 'mkdir', path: 'docs', name: '.dr-selftest'})); out.push(await post({op: 'mkfile', path: 'docs/.dr-selftest', name: 't.md'})); out.push(await post({op: 'mkfile', path: 'docs/.dr-selftest', name: 't.txt'})); out.push(await post({op: 'rename', path: 'docs/.dr-selftest/t.md', name: 'u.md'})); out.push(await post({op: 'move', path: 'docs/.dr-selftest/u.md', dest: 'docs'})); out.push(await post({op: 'delete', path: 'docs/.dr-selftest'})); out.push(await post({op: 'delete', path: 'docs/u.md'})); window.__opTest = JSON.stringify(out.map((o) => o.ok)); })()";
+                        let _ = self.webview.evaluate_script(js);
+                    }
+                    19 => {
+                        let _ = self.webview.evaluate_script_with_callback("String(window.__opTest)", |r| {
+                            log(&format!("[调试] 文件管理: {r}"));
+                        });
+                    }
+                    20 => {
+                        // 最近浏览 / 收藏随文件操作同步：改名（目录移动）、删除、清理已不存在的根目录记录；测试后还原
+                        let js = "(() => { const sr = recent, sf = favs; recent = [{path:'docs/A/x.md',title:'x',t:1},{path:'docs/B/y.md',title:'y',t:2}]; favs = [{path:'docs/A/x.md',title:'x'},{path:'docs/A/sub/z.md',title:'z'}]; remapListPaths('docs/A','docs/C'); const remapped = [recent.map((r) => r.path), favs.map((r) => r.path)]; dropListPaths('docs/C/sub'); const dropped = favs.map((r) => r.path); recent = [{path:'nope/w.md',title:'w',t:3}]; favs = [{path:'nope/w.md',title:'w'}]; pruneListsToRoots(); const pruned = [recent.length, favs.length]; recent = sr; favs = sf; saveLists(); window.__listSync = JSON.stringify({remapped, dropped, pruned}); })()";
+                        let _ = self.webview.evaluate_script(js);
+                    }
+                    21 => {
+                        let _ = self.webview.evaluate_script_with_callback("String(window.__listSync)", |r| {
+                            log(&format!("[调试] 收藏/最近同步: {r}"));
+                        });
+                    }
+                    22 => {
+                        // 图标视图 + 列表高度压到很小
+                        let _ = self.webview.evaluate_script("(() => { $('view-icon').click(); $('filelist').style.height = '90px'; })()");
+                    }
+                    23 => {
+                        let js = "JSON.stringify((() => { const f = $('filelist'); return { sh: f.scrollHeight, ch: f.clientHeight, ov: getComputedStyle(f).overflowY, cards: f.querySelectorAll('.card').length, h: Math.round(f.getBoundingClientRect().height) }; })())";
+                        let _ = self.webview.evaluate_script_with_callback(js, |r| {
+                            log(&format!("[调试] 图标视图高度: {r}"));
+                        });
+                    }
+                    24 => {
+                        // 回到列表视图，名称列点击一次（从升序切换为降序）
+                        let _ = self.webview.evaluate_script("(() => { $('view-list').click(); $('filelist').style.height = ''; setListSort('name'); })()");
+                    }
+                    25 => {
+                        let js = "(() => { const r = JSON.stringify({heads: [...document.querySelectorAll('#filelist thead th')].map((t) => t.textContent), first: [...document.querySelectorAll('#filelist tbody tr td:first-child')].slice(0, 4).map((t) => t.textContent)}); localStorage.setItem('doc-reader-list-sort', JSON.stringify({key: 'name', dir: 1})); return r; })()";
+                        let _ = self.webview.evaluate_script_with_callback(js, |r| {
+                            log(&format!("[调试] 列表排序: {r}"));
+                        });
+                    }
+                    26 => {
+                        // 完整路径（复制按钮所用）与复制按钮是否存在
+                        let js = "JSON.stringify({abs: absPath('docs/TVO-10949/draft/HLD.md'), copyBtn: !!document.querySelector('#viewer-head .copy-path'), crumbCopy: !!document.querySelector('#crumb .copy-path, #crumb .copy-btn'), toggle: document.getElementById('toggle').textContent, modes: [document.getElementById('mode-render').textContent, document.getElementById('mode-source').textContent], max: document.getElementById('max').textContent, fav: document.getElementById('fav').textContent})";
+                        let _ = self.webview.evaluate_script_with_callback(js, |r| {
+                            log(&format!("[调试] 复制路径: {r}"));
+                        });
+                    }
+                    _ => {}
+                }
+                let js = "JSON.stringify({fs: document.body.classList.contains('fs'), exitBtnShown: document.getElementById('fs-exit').classList.contains('show'), toolbarHidden: getComputedStyle(document.getElementById('viewer-bar')).display === 'none'})";
+                let _ = self.webview.evaluate_script_with_callback(js, move |r| {
+                    log(&format!("[调试 步骤{step}] 页面状态: {r}"));
+                });
+            }
+        }
+    }
+}
+
+fn main() {
+    // GUI 程序没有终端可以显示错误，启动失败时用原生弹窗提示
+    if let Err(e) = run() {
+        log(&format!("启动失败: {e:#}"));
+        rfd::MessageDialog::new()
+            .set_title("DocDesk")
+            .set_description(explorer::i18n::trf(explorer::i18n::system_lang(), "dlg.startFail", &[&format!("{e:#}")]))
+            .set_level(rfd::MessageLevel::Error)
+            .show();
+    }
+}
+
+fn run() -> Result<()> {
+    let cli = Cli::parse();
+    // 更名前的数据（Doc Reader 目录）：首次启动新版本时复制到新的数据目录
+    match config::migrate_legacy_data() {
+        Ok(true) => eprintln!("已从旧数据目录复制设置与收藏数据"),
+        Ok(false) => {}
+        Err(e) => eprintln!("警告: 迁移旧数据目录失败: {e:#}"),
+    }
+    // 设置文件默认位于用户数据目录（不随应用包变化）；--config 仍然优先
+    let default_config = config::app_data_dir()?.join(config::CONFIG_FILE_NAME);
+    let mut cfg = config::resolve_with(cli, Some(default_config))?;
+    // 语言未设置：只在第一次启动时侦测系统语言并写入配置文件，之后直接使用保存的语言
+    if cfg.lang_setting.is_none() {
+        match config::persist_language(&cfg.config_path, cfg.lang) {
+            Ok(()) => {
+                cfg.lang_setting = Some(cfg.lang);
+                log(&format!("首次启动，已按系统语言设置界面语言: {}", cfg.lang.code()));
+            }
+            Err(e) => log(&format!("警告: 无法保存语言设置: {e:#}")),
+        }
+    }
+    if let Err(e) = explorer::init_log(&cfg.log_dir) {
+        log(&format!("警告: {e:#}（日志仅输出到终端）"));
+    }
+    for r in &cfg.roots {
+        log(&format!("根目录 [{}]: {}", r.label, r.path.display()));
+    }
+
+    // 已设置根目录：只记录指纹，页面由协议按需生成（启动时仅读取每个根目录的第一层）；
+    // 未设置：主窗口显示占位页，并自动弹出设置窗口
+    let root_set = cfg.root_is_set();
+    let last_fp = if root_set { scan::fingerprint(&cfg)? } else { 0 };
+    let start_url = APP_PAGE_URL.to_string();
+
+    let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
+    let proxy = event_loop.create_proxy();
+
+    let window = WindowBuilder::new()
+        .with_title("DocDesk")
+        .with_inner_size(LogicalSize::new(1280.0, 800.0))
+        .with_min_inner_size(LogicalSize::new(1000.0, 600.0))
+        .build(&event_loop)?;
+
+    let shared_cfg = Arc::new(Mutex::new(cfg.clone()));
+    // 收藏与最近浏览：保存在用户数据目录的 SQLite 数据库中，更新应用不会丢失
+    let shared_store: SharedStore = Arc::new(Mutex::new(match store::default_path().and_then(|p| {
+        log(&format!("数据库: {}", p.display()));
+        Store::open(&p)
+    }) {
+        Ok(s) => Some(s),
+        Err(e) => {
+            log(&format!("警告: 无法打开数据库，收藏与最近浏览本次不会保存: {e:#}"));
+            None
+        }
+    }));
+    let base = WebViewBuilder::new()
+        .with_initialization_script(&inject_js(cfg.lang))
+        .with_navigation_handler(intercept(proxy.clone(), UserEvent::MainNav))
+        .with_custom_protocol("doc-reader".into(), save_protocol(shared_cfg.clone(), shared_store.clone()));
+    let webview = if root_set {
+        base.with_url(&start_url)
+    } else {
+        base.with_html(&placeholder_html(cfg.lang))
+    }
+    .build(&window)?;
+
+    if !root_set {
+        // 事件循环启动后立即打开设置窗口，让用户选择根目录
+        let _ = proxy.send_event(UserEvent::MainNav("app://settings".into()));
+    }
+
+    // 自测钩子：EXPLORER_UI_SELFTEST=1 时，启动后自动查询页面状态并触发一次「设置」导航
+    if std::env::var_os("EXPLORER_UI_SELFTEST").is_some() {
+        let p = proxy.clone();
+        thread::spawn(move || {
+            thread::sleep(Duration::from_secs(3));
+            for _ in 0..27 {
+                let _ = p.send_event(UserEvent::Debug);
+                thread::sleep(Duration::from_secs(2));
+            }
+        });
+    }
+
+    let (tx, rx) = mpsc::channel::<Config>();
+    spawn_watcher(cfg.clone(), last_fp, rx, proxy.clone());
+
+    let mut ui = Ui {
+        cfg,
+        shared_cfg,
+        store: shared_store.clone(),
+        tx,
+        proxy,
+        window,
+        webview,
+        settings: None,
+        dbg_step: 0,
+        fullview: None,
+    };
+
+    event_loop.run(move |event, target, control_flow| {
+        *control_flow = ControlFlow::Wait;
+        match event {
+            Event::WindowEvent {
+                event: WindowEvent::CloseRequested,
+                window_id,
+                ..
+            } => {
+                if window_id == ui.window.id() {
+                    *control_flow = ControlFlow::Exit;
+                } else if ui.settings.as_ref().map(|s| s.window.id()) == Some(window_id) {
+                    ui.settings = None;
+                } else if ui.fullview.as_ref().map(|f| f.window.id()) == Some(window_id) {
+                    ui.close_fullview();
+                }
+            }
+            Event::UserEvent(ev) => ui.handle(ev, target),
+            _ => {}
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_settings_form_url_with_encoded_values() {
+        // 与 settings.html 中 URLSearchParams 的编码方式一致
+        let q = url::form_urlencoded::Serializer::new(String::new())
+            .append_pair("root", "/Users/a b/中文 目录")
+            .append_pair("root", "/tmp/second")
+            .append_pair("intervalMinutes", "30")
+            .append_pair("theme", "dark")
+            .append_pair("maxSizeKb", "256")
+            .append_pair("recentMax", "50")
+            .append_pair("extensions", "md, txt")
+            .append_pair("logDir", "/tmp/logs dir")
+            .finish();
+        let input = settings_from_url(&format!("app://save?{q}")).unwrap();
+        assert_eq!(input.roots, vec!["/Users/a b/中文 目录".to_string(), "/tmp/second".to_string()]);
+        assert_eq!(input.interval_minutes, 30);
+        assert_eq!(input.theme, "dark");
+        assert_eq!(input.max_size_kb, 256);
+        assert_eq!(input.recent_max, 50);
+        assert_eq!(input.extensions, "md, txt");
+        assert_eq!(input.log_dir, "/tmp/logs dir");
+    }
+
+    #[test]
+    fn rejects_non_numeric_interval() {
+        let url = "app://save?root=%2Ftmp&intervalMinutes=abc&theme=auto&maxSizeKb=512&extensions=md&logDir=";
+        assert!(settings_from_url(url).is_err());
+    }
+}
