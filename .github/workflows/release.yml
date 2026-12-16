@@ -52,33 +52,33 @@ jobs:
       - name: Package (unix)
         if: runner.os != 'Windows'
         run: |
-          dist=dist/explorer-${{ matrix.name }}
+          dist=dist/DocDesk-${{ matrix.name }}
           mkdir -p "$dist"
-          cp target/${{ matrix.target }}/release/explorer target/${{ matrix.target }}/release/explorer-ui "$dist/"
+          cp target/${{ matrix.target }}/release/docdesk target/${{ matrix.target }}/release/docdesk-cli "$dist/"
           cp explorer.example.toml README.md README.zh-CN.md README.zh-TW.md README.ja.md "$dist/"
-          tar -czf "explorer-${{ matrix.name }}.tar.gz" -C dist "explorer-${{ matrix.name }}"
+          tar -czf "DocDesk-${{ matrix.name }}.tar.gz" -C dist "DocDesk-${{ matrix.name }}"
 
       - name: Package macOS app bundle
         if: runner.os == 'macOS'
         run: |
-          bash packaging/macos/make-app.sh target/${{ matrix.target }}/release/explorer-ui dist-app "${GITHUB_REF_NAME#v}"
+          bash packaging/macos/make-app.sh target/${{ matrix.target }}/release/docdesk dist-app "${GITHUB_REF_NAME#v}"
           ditto -c -k --keepParent "dist-app/DocDesk.app" "DocDesk-${{ matrix.name }}.app.zip"
 
       - name: Package (windows)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $dist = "dist/explorer-${{ matrix.name }}"
+          $dist = "dist/DocDesk-${{ matrix.name }}"
           New-Item -ItemType Directory -Force -Path $dist | Out-Null
-          Copy-Item "target/${{ matrix.target }}/release/explorer.exe", "target/${{ matrix.target }}/release/explorer-ui.exe" -Destination $dist
+          Copy-Item "target/${{ matrix.target }}/release/docdesk.exe", "target/${{ matrix.target }}/release/docdesk-cli.exe" -Destination $dist
           Copy-Item explorer.example.toml, README.md, README.zh-CN.md, README.zh-TW.md, README.ja.md -Destination $dist
-          Compress-Archive -Path $dist -DestinationPath "explorer-${{ matrix.name }}.zip"
+          Compress-Archive -Path $dist -DestinationPath "DocDesk-${{ matrix.name }}.zip"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: explorer-${{ matrix.name }}
+          name: DocDesk-${{ matrix.name }}
           path: |
-            explorer-${{ matrix.name }}.*
+            DocDesk-${{ matrix.name }}.*
             DocDesk-${{ matrix.name }}.app.zip
 
   release:

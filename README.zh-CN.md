@@ -32,13 +32,13 @@ cargo build --release
 
 构建产物：
 
-- `target/release/explorer-ui`：DocDesk 图形界面
-- `target/release/explorer`：命令行工具，可生成独立的 `explorer.html`
+- `target/release/docdesk`：DocDesk 图形界面
+- `target/release/docdesk-cli`：命令行工具，可生成独立的 `explorer.html`
 
 打包 macOS 应用：
 
 ```bash
-packaging/macos/make-app.sh target/release/explorer-ui dist 0.1.0
+packaging/macos/make-app.sh target/release/docdesk dist 0.1.1
 # 产物：dist/DocDesk.app
 ```
 
@@ -53,11 +53,11 @@ packaging/macos/make-app.sh target/release/explorer-ui dist 0.1.0
 ### 命令行
 
 ```bash
-explorer -r /path/to/dir                 # 指定根目录，每 60 分钟检查一次
-explorer -r /path/to/dir -r /other       # 重复使用 -r 添加多个根目录
-explorer -r /path/to/dir -i 30 -t dark   # 每 30 分钟检查一次并使用深色主题
-explorer -r /path/to/dir --once          # 只生成一次 explorer.html，然后退出
-explorer -c explorer.toml                # 读取配置文件
+docdesk-cli -r /path/to/dir                 # 指定根目录，每 60 分钟检查一次
+docdesk-cli -r /path/to/dir -r /other       # 重复使用 -r 添加多个根目录
+docdesk-cli -r /path/to/dir -i 30 -t dark   # 每 30 分钟检查一次并使用深色主题
+docdesk-cli -r /path/to/dir --once          # 只生成一次 explorer.html，然后退出
+docdesk-cli -c explorer.toml                # 读取配置文件
 ```
 
 配置选项见 [`explorer.example.toml`](explorer.example.toml)。优先级：命令行参数 > 配置文件 > 默认值。

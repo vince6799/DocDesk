@@ -1,21 +1,21 @@
 #!/usr/bin/env bash
-# 把 explorer-ui 打包成 macOS 应用包「DocDesk.app」，双击启动时不会出现终端窗口。
+# 把 DocDesk GUI 可执行文件打包成 macOS 应用包「DocDesk.app」。
 #
-# 用法: make-app.sh <explorer-ui 可执行文件> <输出目录> [版本号]
-# 示例: packaging/macos/make-app.sh target/release/explorer-ui dist 0.1.0
+# 用法: make-app.sh <DocDesk 可执行文件> <输出目录> [版本号]
+# 示例: packaging/macos/make-app.sh target/release/docdesk dist 0.1.1
 #
 # 应用包放在哪里，配置文件 explorer.toml 和默认根目录就以哪里为准（见 config.rs 的 exe_dir）。
 set -euo pipefail
 
-BIN="${1:?用法: make-app.sh <explorer-ui 可执行文件> <输出目录> [版本号]}"
-OUT="${2:?用法: make-app.sh <explorer-ui 可执行文件> <输出目录> [版本号]}"
-VER="${3:-0.1.0}"
+BIN="${1:?用法: make-app.sh <DocDesk 可执行文件> <输出目录> [版本号]}"
+OUT="${2:?用法: make-app.sh <DocDesk 可执行文件> <输出目录> [版本号]}"
+VER="${3:-0.1.1}"
 APP="$OUT/DocDesk.app"
 
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp "$BIN" "$APP/Contents/MacOS/explorer-ui"
-chmod +x "$APP/Contents/MacOS/explorer-ui"
+cp "$BIN" "$APP/Contents/MacOS/docdesk"
+chmod +x "$APP/Contents/MacOS/docdesk"
 
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -25,7 +25,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleName</key><string>DocDesk</string>
   <key>CFBundleDisplayName</key><string>DocDesk</string>
   <key>CFBundleIdentifier</key><string>local.docdesk</string>
-  <key>CFBundleExecutable</key><string>explorer-ui</string>
+  <key>CFBundleExecutable</key><string>docdesk</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>${VER}</string>
   <key>CFBundleVersion</key><string>${VER}</string>

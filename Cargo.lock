@@ -618,8 +618,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "explorer"
-version = "0.1.0"
+name = "docdesk"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "chrono",

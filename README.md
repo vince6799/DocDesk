@@ -32,13 +32,13 @@ cargo build --release
 
 Build outputs:
 
-- `target/release/explorer-ui`: DocDesk graphical app
-- `target/release/explorer`: Command-line tool that generates a standalone `explorer.html`
+- `target/release/docdesk`: DocDesk graphical app
+- `target/release/docdesk-cli`: Command-line tool that generates a standalone `explorer.html`
 
 To package the macOS app:
 
 ```bash
-packaging/macos/make-app.sh target/release/explorer-ui dist 0.1.0
+packaging/macos/make-app.sh target/release/docdesk dist 0.1.1
 # Output: dist/DocDesk.app
 ```
 
@@ -53,11 +53,11 @@ packaging/macos/make-app.sh target/release/explorer-ui dist 0.1.0
 ### Command line
 
 ```bash
-explorer -r /path/to/dir                 # Set a root; check every 60 minutes
-explorer -r /path/to/dir -r /other       # Add multiple roots with repeated -r options
-explorer -r /path/to/dir -i 30 -t dark   # Check every 30 minutes and use the dark theme
-explorer -r /path/to/dir --once          # Generate explorer.html once, then exit
-explorer -c explorer.toml                # Load a configuration file
+docdesk-cli -r /path/to/dir                 # Set a root; check every 60 minutes
+docdesk-cli -r /path/to/dir -r /other       # Add multiple roots with repeated -r options
+docdesk-cli -r /path/to/dir -i 30 -t dark   # Check every 30 minutes and use the dark theme
+docdesk-cli -r /path/to/dir --once          # Generate explorer.html once, then exit
+docdesk-cli -c explorer.toml                # Load a configuration file
 ```
 
 See [`explorer.example.toml`](explorer.example.toml) for configuration options. Priority order: command-line arguments > configuration file > defaults.

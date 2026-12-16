@@ -17,9 +17,9 @@ use wry::{WebView, WebViewBuilder, WebViewId};
 use wry::http::{Request, Response};
 use serde_json::json;
 
-use explorer::config::{self, Cli, Config, SettingsInput};
-use explorer::store::{self, Store};
-use explorer::{changed, log, render, save, scan};
+use docdesk::config::{self, Cli, Config, SettingsInput};
+use docdesk::store::{self, Store};
+use docdesk::{changed, log, render, save, scan};
 
 const SETTINGS_HTML: &str = include_str!("../settings.html");
 
@@ -60,15 +60,15 @@ body{display:flex;align-items:center;justify-content:center;text-align:center;
 </style></head>
 <body><div>__TEXT__</div></body></html>"#;
 
-fn placeholder_html(lang: explorer::i18n::Lang) -> String {
+fn placeholder_html(lang: docdesk::i18n::Lang) -> String {
     PLACEHOLDER_HTML
         .replace("__LANG__", lang.code())
-        .replace("__TEXT__", explorer::i18n::tr(lang, "placeholder"))
+        .replace("__TEXT__", docdesk::i18n::tr(lang, "placeholder"))
 }
 
 /// 生成注入脚本：把齿轮按钮的标题替换为当前语言的「设置」
-fn inject_js(lang: explorer::i18n::Lang) -> String {
-    let title = serde_json::to_string(explorer::i18n::tr(lang, "s.title")).unwrap_or_else(|_| "\"设置\"".into());
+fn inject_js(lang: docdesk::i18n::Lang) -> String {
+    let title = serde_json::to_string(docdesk::i18n::tr(lang, "s.title")).unwrap_or_else(|_| "\"设置\"".into());
     INJECT_JS.replace("__SETTINGS_JSON__", &title)
 }
 
@@ -245,7 +245,7 @@ fn get_response(shared: &Mutex<Config>, store: &SharedStore, path: &str, query: 
                 Ok((db.recent(cfg.recent_max)?, db.favorites()?))
             });
             // 数据库记录 → 页面路径（使用当前标签）；根目录已不存在的记录不返回
-            let to_json = |rows: Vec<explorer::store::Row>| -> Vec<serde_json::Value> {
+            let to_json = |rows: Vec<docdesk::store::Row>| -> Vec<serde_json::Value> {
                 rows.into_iter()
                     .filter_map(|r| {
                         to_label(&cfg, &r.root, &r.rel)
@@ -499,7 +499,7 @@ impl Ui {
         }
         let init = serde_json::json!({
             "roots": self.cfg.roots.iter().map(|r| r.path.to_string_lossy().into_owned()).collect::<Vec<_>>(),
-            "maxRoots": explorer::config::MAX_ROOTS,
+            "maxRoots": docdesk::config::MAX_ROOTS,
             "intervalMinutes": self.cfg.interval.as_secs() / 60,
             "theme": self.cfg.theme.as_str(),
             "maxSizeKb": self.cfg.max_size / 1024,
@@ -508,13 +508,13 @@ impl Ui {
             "logDir": self.cfg.log_dir.to_string_lossy(),
             "language": self.cfg.lang_setting.map(|l| l.code()).unwrap_or("auto"),
             "lang": self.cfg.lang.code(),
-            "i18n": explorer::i18n::table(self.cfg.lang),
+            "i18n": docdesk::i18n::table(self.cfg.lang),
         });
         let html = SETTINGS_HTML.replacen("/*__INIT__*/null", &script_json(&init), 1);
 
         let result: Result<SettingsWindow> = (|| {
             let window = WindowBuilder::new()
-                .with_title(explorer::i18n::tr(self.cfg.lang, "s.title"))
+                .with_title(docdesk::i18n::tr(self.cfg.lang, "s.title"))
                 .with_inner_size(LogicalSize::new(500.0, 620.0))
                 .with_min_inner_size(LogicalSize::new(440.0, 460.0))
                 .with_resizable(true)
@@ -603,7 +603,7 @@ impl Ui {
             Ok(new_cfg) => {
                 if new_cfg.log_dir != self.cfg.log_dir {
                     // 日志目录变化：切换到新目录（init_log 会在新位置继续写日志）
-                    if let Err(e) = explorer::init_log(&new_cfg.log_dir) {
+                    if let Err(e) = docdesk::init_log(&new_cfg.log_dir) {
                         log(&format!("切换日志目录失败: {e:#}"));
                     }
                 }
@@ -866,7 +866,7 @@ fn main() {
         log(&format!("启动失败: {e:#}"));
         rfd::MessageDialog::new()
             .set_title("DocDesk")
-            .set_description(explorer::i18n::trf(explorer::i18n::system_lang(), "dlg.startFail", &[&format!("{e:#}")]))
+            .set_description(docdesk::i18n::trf(docdesk::i18n::system_lang(), "dlg.startFail", &[&format!("{e:#}")]))
             .set_level(rfd::MessageLevel::Error)
             .show();
     }
@@ -893,7 +893,7 @@ fn run() -> Result<()> {
             Err(e) => log(&format!("警告: 无法保存语言设置: {e:#}")),
         }
     }
-    if let Err(e) = explorer::init_log(&cfg.log_dir) {
+    if let Err(e) = docdesk::init_log(&cfg.log_dir) {
         log(&format!("警告: {e:#}（日志仅输出到终端）"));
     }
     for r in &cfg.roots {

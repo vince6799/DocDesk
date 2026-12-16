@@ -1,13 +1,13 @@
 use anyhow::Result;
 use clap::Parser;
 
-use explorer::config::{self, Cli};
-use explorer::{index, log, watch_loop};
+use docdesk::config::{self, Cli};
+use docdesk::{index, log, watch_loop};
 
 fn main() -> Result<()> {
     let cli = Cli::parse();
     let cfg = config::resolve(cli)?;
-    if let Err(e) = explorer::init_log(&cfg.log_dir) {
+    if let Err(e) = docdesk::init_log(&cfg.log_dir) {
         eprintln!("警告: {e:#}（日志仅输出到终端）");
     }
     if !cfg.root_is_set() {

@@ -1,7 +1,8 @@
 [package]
-name = "explorer"
-version = "0.1.0"
+name = "docdesk"
+version = "0.1.1"
 edition = "2024"
+autobins = false
 
 [dependencies]
 anyhow = "1.0.105"
@@ -19,3 +20,11 @@ toml = "1.2.3"
 url = "2.5.9"
 walkdir = "3.1.1"
 wry = "0.58.2"
+
+[[bin]]
+name = "docdesk"
+path = "src/bin/explorer-ui.rs"
+
+[[bin]]
+name = "docdesk-cli"
+path = "src/main.rs"

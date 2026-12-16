@@ -104,7 +104,7 @@ pub fn ext_matches(exts: &HashSet<String>, file_name: &str) -> bool {
 
 /// 命令行参数（优先级最高）
 #[derive(Parser, Debug)]
-#[command(name = "explorer", version, about = "生成可离线打开的文件资源管理器 HTML，并定时重新索引")]
+#[command(name = "docdesk-cli", version, about = "生成可离线打开的文件资源管理器 HTML，并定时重新索引")]
 pub struct Cli {
     /// 配置文件路径（TOML）。默认读取可执行文件同目录下的 explorer.toml（若存在）
     #[arg(short, long)]

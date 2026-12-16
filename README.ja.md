@@ -32,13 +32,13 @@ cargo build --release
 
 ビルド成果物：
 
-- `target/release/explorer-ui`：DocDesk の GUI アプリ
-- `target/release/explorer`：単体の `explorer.html` を生成するコマンドラインツール
+- `target/release/docdesk`：DocDesk の GUI アプリ
+- `target/release/docdesk-cli`：単体の `explorer.html` を生成するコマンドラインツール
 
 macOS アプリをパッケージ化するには、次を実行します。
 
 ```bash
-packaging/macos/make-app.sh target/release/explorer-ui dist 0.1.0
+packaging/macos/make-app.sh target/release/docdesk dist 0.1.1
 # 出力：dist/DocDesk.app
 ```
 
@@ -53,11 +53,11 @@ packaging/macos/make-app.sh target/release/explorer-ui dist 0.1.0
 ### コマンドライン
 
 ```bash
-explorer -r /path/to/dir                 # ルートを指定し、60 分ごとに確認
-explorer -r /path/to/dir -r /other       # -r を繰り返して複数のルートを追加
-explorer -r /path/to/dir -i 30 -t dark   # 30 分ごとに確認し、ダークテーマを使用
-explorer -r /path/to/dir --once          # explorer.html を一度だけ生成して終了
-explorer -c explorer.toml                # 設定ファイルを読み込む
+docdesk-cli -r /path/to/dir                 # ルートを指定し、60 分ごとに確認
+docdesk-cli -r /path/to/dir -r /other       # -r を繰り返して複数のルートを追加
+docdesk-cli -r /path/to/dir -i 30 -t dark   # 30 分ごとに確認し、ダークテーマを使用
+docdesk-cli -r /path/to/dir --once          # explorer.html を一度だけ生成して終了
+docdesk-cli -c explorer.toml                # 設定ファイルを読み込む
 ```
 
 設定項目は [`explorer.example.toml`](explorer.example.toml) を参照してください。優先順位は、コマンドライン引数 > 設定ファイル > 初期値です。
