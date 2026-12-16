@@ -17,14 +17,14 @@ use anyhow::{Context, Result};
 use config::Config;
 
 /// 日志文件名
-pub const LOG_FILE_NAME: &str = "explorer.log";
-/// 超过该大小的旧日志会在启动时轮转为 explorer.log.old
+pub const LOG_FILE_NAME: &str = "docdesk.log";
+/// 超过该大小的旧日志会在启动时轮转为 docdesk.log.old
 const MAX_LOG_BYTES: u64 = 5 * 1024 * 1024;
 
 /// 当前日志文件路径（可在运行中通过 init_log 切换）
 static LOG_PATH: Mutex<Option<PathBuf>> = Mutex::new(None);
 
-/// 初始化日志文件：在 dir 下创建/追加 explorer.log。之后的 log() 会同时写入文件。
+/// 初始化日志文件：在 dir 下创建/追加 docdesk.log。之后的 log() 会同时写入文件。
 pub fn init_log(dir: &Path) -> Result<PathBuf> {
     fs::create_dir_all(dir).with_context(|| format!("无法创建日志目录 {}", dir.display()))?;
     let path = dir.join(LOG_FILE_NAME);

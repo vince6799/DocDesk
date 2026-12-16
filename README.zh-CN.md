@@ -43,7 +43,7 @@ cargo build --release
 构建产物：
 
 - `target/release/docdesk`：DocDesk 图形界面
-- `target/release/docdesk-cli`：命令行工具，可生成独立的 `explorer.html`
+- `target/release/docdesk-cli`：命令行工具，可生成独立的 `docdesk.html`
 
 打包 macOS 应用：
 
@@ -66,11 +66,11 @@ packaging/macos/make-app.sh target/release/docdesk dist 0.1.1
 docdesk-cli -r /path/to/dir                 # 指定根目录，每 60 分钟检查一次
 docdesk-cli -r /path/to/dir -r /other       # 重复使用 -r 添加多个根目录
 docdesk-cli -r /path/to/dir -i 30 -t dark   # 每 30 分钟检查一次并使用深色主题
-docdesk-cli -r /path/to/dir --once          # 只生成一次 explorer.html，然后退出
-docdesk-cli -c explorer.toml                # 读取配置文件
+docdesk-cli -r /path/to/dir --once          # 只生成一次 docdesk.html，然后退出
+docdesk-cli -c docdesk.toml                # 读取配置文件
 ```
 
-配置选项见 [`explorer.example.toml`](explorer.example.toml)。优先级：命令行参数 > 配置文件 > 默认值。
+配置选项见 [`docdesk.example.toml`](docdesk.example.toml)。优先级：命令行参数 > 配置文件 > 默认值。
 
 ### 快捷键
 
@@ -92,7 +92,7 @@ docdesk-cli -c explorer.toml                # 读取配置文件
 ## 注意事项
 
 - 检查间隔不能短于 10 分钟。
-- `explorer.html` 以及 `target/`、`.git/` 等默认排除项不会被索引。
+- `docdesk.html` 以及 `target/`、`.git/` 等默认排除项不会被索引。
 - 图形界面通过文件指纹（路径、大小和修改时间）判断文件是否变化；检测到变化后会刷新页面。
 - CI 已配置 Windows 和 Linux 构建，但项目目前主要在 macOS 上验证。
 
@@ -100,11 +100,11 @@ docdesk-cli -c explorer.toml                # 读取配置文件
 
 ```
 src/
-  bin/explorer-ui.rs   图形界面（窗口、自定义协议、文件操作）
+  bin/docdesk-ui.rs   图形界面（窗口、自定义协议、文件操作）
   main.rs              命令行入口
   config.rs            配置和命令行参数
   scan.rs              目录扫描与按需加载
-  render.rs            生成独立的 explorer.html 和应用页面
+  render.rs            生成独立的 docdesk.html 和应用页面
   save.rs              文件创建、重命名、移动和删除（含路径校验）
   store.rs             收藏与最近浏览（SQLite）
   i18n.rs              四种语言的界面文案

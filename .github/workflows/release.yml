@@ -55,7 +55,7 @@ jobs:
           dist=dist/DocDesk-${{ matrix.name }}
           mkdir -p "$dist"
           cp target/${{ matrix.target }}/release/docdesk target/${{ matrix.target }}/release/docdesk-cli "$dist/"
-          cp explorer.example.toml README.md README.zh-CN.md README.zh-TW.md README.ja.md "$dist/"
+          cp docdesk.example.toml README.md README.zh-CN.md README.zh-TW.md README.ja.md "$dist/"
           tar -czf "DocDesk-${{ matrix.name }}.tar.gz" -C dist "DocDesk-${{ matrix.name }}"
 
       - name: Package macOS app bundle
@@ -71,7 +71,7 @@ jobs:
           $dist = "dist/DocDesk-${{ matrix.name }}"
           New-Item -ItemType Directory -Force -Path $dist | Out-Null
           Copy-Item "target/${{ matrix.target }}/release/docdesk.exe", "target/${{ matrix.target }}/release/docdesk-cli.exe" -Destination $dist
-          Copy-Item explorer.example.toml, README.md, README.zh-CN.md, README.zh-TW.md, README.ja.md -Destination $dist
+          Copy-Item docdesk.example.toml, README.md, README.zh-CN.md, README.zh-TW.md, README.ja.md -Destination $dist
           Compress-Archive -Path $dist -DestinationPath "DocDesk-${{ matrix.name }}.zip"
 
       - uses: actions/upload-artifact@v4

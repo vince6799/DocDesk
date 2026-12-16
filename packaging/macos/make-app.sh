@@ -4,7 +4,7 @@
 # 用法: make-app.sh <DocDesk 可执行文件> <输出目录> [版本号]
 # 示例: packaging/macos/make-app.sh target/release/docdesk dist 0.1.1
 #
-# 应用包放在哪里，配置文件 explorer.toml 和默认根目录就以哪里为准（见 config.rs 的 exe_dir）。
+# 应用包放在哪里，配置文件 docdesk.toml 和默认根目录就以哪里为准（见 config.rs 的 exe_dir）。
 set -euo pipefail
 
 BIN="${1:?用法: make-app.sh <DocDesk 可执行文件> <输出目录> [版本号]}"

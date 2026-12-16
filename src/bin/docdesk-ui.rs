@@ -72,15 +72,15 @@ fn inject_js(lang: docdesk::i18n::Lang) -> String {
     INJECT_JS.replace("__SETTINGS_JSON__", &title)
 }
 
-/// 注入到主窗口（explorer.html）顶部栏右侧的齿轮图标按钮（__SETTINGS_JSON__ 为本地化的「设置」）
+/// 注入到主窗口（docdesk.html）顶部栏右侧的齿轮图标按钮（__SETTINGS_JSON__ 为本地化的「设置」）
 const INJECT_JS: &str = r#"
 (function () {
   if (window.top !== window) return;
   window.DOC_READER_APP = true; // 告诉页面当前运行在 UI 应用中
   const add = () => {
-    if (document.getElementById("explorer-settings-btn")) return;
+    if (document.getElementById("docdesk-settings-btn")) return;
     const b = document.createElement("button");
-    b.id = "explorer-settings-btn";
+    b.id = "docdesk-settings-btn";
     b.textContent = "⚙";
     b.title = __SETTINGS_JSON__;
     b.setAttribute("aria-label", __SETTINGS_JSON__);
@@ -943,8 +943,8 @@ fn run() -> Result<()> {
         let _ = proxy.send_event(UserEvent::MainNav("app://settings".into()));
     }
 
-    // 自测钩子：EXPLORER_UI_SELFTEST=1 时，启动后自动查询页面状态并触发一次「设置」导航
-    if std::env::var_os("EXPLORER_UI_SELFTEST").is_some() {
+    // 自测钩子：DOCDESK_UI_SELFTEST=1 时，启动后自动查询页面状态并触发一次「设置」导航
+    if std::env::var_os("DOCDESK_UI_SELFTEST").is_some() {
         let p = proxy.clone();
         thread::spawn(move || {
             thread::sleep(Duration::from_secs(3));

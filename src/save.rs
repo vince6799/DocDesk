@@ -71,7 +71,7 @@ mod tests {
     use std::path::PathBuf;
 
     fn setup() -> (PathBuf, Vec<RootDir>, HashSet<String>) {
-        let base = std::env::temp_dir().join(format!("explorer-save-{}-{}", std::process::id(), rand_suffix()));
+        let base = std::env::temp_dir().join(format!("docdesk-save-{}-{}", std::process::id(), rand_suffix()));
         let root = base.join("docs");
         fs::create_dir_all(root.join("sub")).unwrap();
         fs::write(root.join("a.md"), "old").unwrap();
@@ -295,7 +295,7 @@ mod ops_tests {
     use super::*;
 
     fn setup() -> (PathBuf, Vec<RootDir>, HashSet<String>) {
-        let base = std::env::temp_dir().join(format!("explorer-ops-{}-{}", std::process::id(), super::tests_suffix()));
+        let base = std::env::temp_dir().join(format!("docdesk-ops-{}-{}", std::process::id(), super::tests_suffix()));
         let root = base.join("docs");
         fs::create_dir_all(root.join("a")).unwrap();
         fs::create_dir_all(root.join("b")).unwrap();

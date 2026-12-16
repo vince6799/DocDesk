@@ -534,6 +534,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "docdesk"
+version = "0.1.1"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "clap",
+ "dirs",
+ "dunce",
+ "rfd",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sys-locale",
+ "tao",
+ "toml",
+ "url",
+ "walkdir 3.1.1",
+ "wry",
+]
+
+[[package]]
 name = "dom_query"
 version = "0.30.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -615,27 +636,6 @@ checksum = "8be9f3dfaaffdae2972880079a491a1a8bb7cbed0b8dd7a347f668b4150a3b93"
 dependencies = [
  "event-listener",
  "pin-project-lite",
-]
-
-[[package]]
-name = "docdesk"
-version = "0.1.1"
-dependencies = [
- "anyhow",
- "chrono",
- "clap",
- "dirs",
- "dunce",
- "rfd",
- "rusqlite",
- "serde",
- "serde_json",
- "sys-locale",
- "tao",
- "toml",
- "url",
- "walkdir 3.1.1",
- "wry",
 ]
 
 [[package]]

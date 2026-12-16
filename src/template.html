@@ -1118,7 +1118,7 @@ function renderAll() {
 const sidebar = $("sidebar");
 function setCollapsed(c) {
   sidebar.classList.toggle("collapsed", c);
-  localStorage.setItem("explorer-sidebar-collapsed", c ? "1" : "0");
+  localStorage.setItem("docdesk-sidebar-collapsed", c ? "1" : "0");
 }
 $("toggle").onclick = () => setCollapsed(!sidebar.classList.contains("collapsed"));
 
@@ -1204,7 +1204,7 @@ document.addEventListener("keydown", (e) => {
     handleEscape();
   }
 });
-setCollapsed(localStorage.getItem("explorer-sidebar-collapsed") === "1");
+setCollapsed(localStorage.getItem("docdesk-sidebar-collapsed") === "1");
 
 // ---- 文件管理：右键菜单、新建/重命名/删除/拖动移动（仅 UI 应用中可用；操作由 Rust 端执行） ----
 const FILE_OP_URL = "doc-reader://localhost/op";

@@ -43,7 +43,7 @@ cargo build --release
 ビルド成果物：
 
 - `target/release/docdesk`：DocDesk の GUI アプリ
-- `target/release/docdesk-cli`：単体の `explorer.html` を生成するコマンドラインツール
+- `target/release/docdesk-cli`：単体の `docdesk.html` を生成するコマンドラインツール
 
 macOS アプリをパッケージ化するには、次を実行します。
 
@@ -66,11 +66,11 @@ packaging/macos/make-app.sh target/release/docdesk dist 0.1.1
 docdesk-cli -r /path/to/dir                 # ルートを指定し、60 分ごとに確認
 docdesk-cli -r /path/to/dir -r /other       # -r を繰り返して複数のルートを追加
 docdesk-cli -r /path/to/dir -i 30 -t dark   # 30 分ごとに確認し、ダークテーマを使用
-docdesk-cli -r /path/to/dir --once          # explorer.html を一度だけ生成して終了
-docdesk-cli -c explorer.toml                # 設定ファイルを読み込む
+docdesk-cli -r /path/to/dir --once          # docdesk.html を一度だけ生成して終了
+docdesk-cli -c docdesk.toml                # 設定ファイルを読み込む
 ```
 
-設定項目は [`explorer.example.toml`](explorer.example.toml) を参照してください。優先順位は、コマンドライン引数 > 設定ファイル > 初期値です。
+設定項目は [`docdesk.example.toml`](docdesk.example.toml) を参照してください。優先順位は、コマンドライン引数 > 設定ファイル > 初期値です。
 
 ### キーボードショートカット
 
@@ -92,7 +92,7 @@ docdesk-cli -c explorer.toml                # 設定ファイルを読み込む
 ## 注意事項
 
 - 更新間隔は 10 分未満に設定できません。
-- `explorer.html` と `target/`、`.git/` などの既定の除外対象はインデックス化されません。
+- `docdesk.html` と `target/`、`.git/` などの既定の除外対象はインデックス化されません。
 - GUI アプリはファイルの指紋（パス、サイズ、更新日時）で変更を確認し、変更を検出するとページを更新します。
 - CI では Windows と Linux のビルドも設定されていますが、現在は主に macOS で検証しています。
 
@@ -100,11 +100,11 @@ docdesk-cli -c explorer.toml                # 設定ファイルを読み込む
 
 ```
 src/
-  bin/explorer-ui.rs   GUI（ウィンドウ、カスタムプロトコル、ファイル操作）
+  bin/docdesk-ui.rs   GUI（ウィンドウ、カスタムプロトコル、ファイル操作）
   main.rs              コマンドラインのエントリーポイント
   config.rs            設定とコマンドライン引数
   scan.rs              ディレクトリのスキャンと必要に応じた読み込み
-  render.rs            単体の explorer.html とアプリ画面の生成
+  render.rs            単体の docdesk.html とアプリ画面の生成
   save.rs              ファイルの作成、名前変更、移動、削除（パス検証あり）
   store.rs             お気に入りと最近見たドキュメント（SQLite）
   i18n.rs              4 言語の画面テキスト

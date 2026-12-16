@@ -43,7 +43,7 @@ cargo build --release
 Build outputs:
 
 - `target/release/docdesk`: DocDesk graphical app
-- `target/release/docdesk-cli`: Command-line tool that generates a standalone `explorer.html`
+- `target/release/docdesk-cli`: Command-line tool that generates a standalone `docdesk.html`
 
 To package the macOS app:
 
@@ -66,11 +66,11 @@ packaging/macos/make-app.sh target/release/docdesk dist 0.1.1
 docdesk-cli -r /path/to/dir                 # Set a root; check every 60 minutes
 docdesk-cli -r /path/to/dir -r /other       # Add multiple roots with repeated -r options
 docdesk-cli -r /path/to/dir -i 30 -t dark   # Check every 30 minutes and use the dark theme
-docdesk-cli -r /path/to/dir --once          # Generate explorer.html once, then exit
-docdesk-cli -c explorer.toml                # Load a configuration file
+docdesk-cli -r /path/to/dir --once          # Generate docdesk.html once, then exit
+docdesk-cli -c docdesk.toml                # Load a configuration file
 ```
 
-See [`explorer.example.toml`](explorer.example.toml) for configuration options. Priority order: command-line arguments > configuration file > defaults.
+See [`docdesk.example.toml`](docdesk.example.toml) for configuration options. Priority order: command-line arguments > configuration file > defaults.
 
 ### Keyboard shortcuts
 
@@ -92,7 +92,7 @@ Data is stored outside the app bundle and is kept when the app is updated or rei
 ## Notes
 
 - Refresh intervals shorter than 10 minutes are rejected.
-- `explorer.html` and default exclusions such as `target/` and `.git/` are not indexed.
+- `docdesk.html` and default exclusions such as `target/` and `.git/` are not indexed.
 - The graphical app checks file fingerprints (path, size, and modification time) and refreshes the page when a change is detected.
 - CI is configured to build on Windows and Linux, though the project is primarily tested on macOS.
 
@@ -100,11 +100,11 @@ Data is stored outside the app bundle and is kept when the app is updated or rei
 
 ```
 src/
-  bin/explorer-ui.rs   GUI (window, custom protocol, file operations)
+  bin/docdesk-ui.rs   GUI (window, custom protocol, file operations)
   main.rs              Command-line entry point
   config.rs            Configuration and command-line arguments
   scan.rs              Directory scanning and on-demand loading
-  render.rs            Standalone explorer.html and app page generation
+  render.rs            Standalone docdesk.html and app page generation
   save.rs              File create, rename, move, and delete operations with path validation
   store.rs             Favorites and recent documents (SQLite)
   i18n.rs              Interface text in four languages

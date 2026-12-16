@@ -11,7 +11,7 @@ fn main() -> Result<()> {
         eprintln!("警告: {e:#}（日志仅输出到终端）");
     }
     if !cfg.root_is_set() {
-        anyhow::bail!("未设置索引根目录：请使用 --root 或在 explorer.toml 中设置 root");
+        anyhow::bail!("未设置索引根目录：请使用 --root 或在 docdesk.toml 中设置 root");
     }
 
     for r in &cfg.roots {

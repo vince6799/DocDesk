@@ -23,7 +23,7 @@ wry = "0.58.2"
 
 [[bin]]
 name = "docdesk"
-path = "src/bin/explorer-ui.rs"
+path = "src/bin/docdesk-ui.rs"
 
 [[bin]]
 name = "docdesk-cli"

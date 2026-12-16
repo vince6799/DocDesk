@@ -43,7 +43,7 @@ cargo build --release
 建置產物：
 
 - `target/release/docdesk`：DocDesk 圖形介面
-- `target/release/docdesk-cli`：命令列工具，可產生獨立的 `explorer.html`
+- `target/release/docdesk-cli`：命令列工具，可產生獨立的 `docdesk.html`
 
 打包 macOS 應用程式：
 
@@ -66,11 +66,11 @@ packaging/macos/make-app.sh target/release/docdesk dist 0.1.1
 docdesk-cli -r /path/to/dir                 # 指定根目錄，每 60 分鐘檢查一次
 docdesk-cli -r /path/to/dir -r /other       # 重複使用 -r 新增多個根目錄
 docdesk-cli -r /path/to/dir -i 30 -t dark   # 每 30 分鐘檢查一次並使用深色佈景主題
-docdesk-cli -r /path/to/dir --once          # 只產生一次 explorer.html，然後結束
-docdesk-cli -c explorer.toml                # 讀取設定檔
+docdesk-cli -r /path/to/dir --once          # 只產生一次 docdesk.html，然後結束
+docdesk-cli -c docdesk.toml                # 讀取設定檔
 ```
 
-設定選項請參閱 [`explorer.example.toml`](explorer.example.toml)。優先順序：命令列參數 > 設定檔 > 預設值。
+設定選項請參閱 [`docdesk.example.toml`](docdesk.example.toml)。優先順序：命令列參數 > 設定檔 > 預設值。
 
 ### 快速鍵
 
@@ -92,7 +92,7 @@ docdesk-cli -c explorer.toml                # 讀取設定檔
 ## 注意事項
 
 - 檢查間隔不能短於 10 分鐘。
-- `explorer.html` 以及 `target/`、`.git/` 等預設排除項目不會被索引。
+- `docdesk.html` 以及 `target/`、`.git/` 等預設排除項目不會被索引。
 - 圖形介面會透過檔案指紋（路徑、大小和修改時間）判斷檔案是否變更；偵測到變更後會重新整理頁面。
 - CI 已設定 Windows 和 Linux 建置，但目前主要在 macOS 上驗證本專案。
 
@@ -100,11 +100,11 @@ docdesk-cli -c explorer.toml                # 讀取設定檔
 
 ```
 src/
-  bin/explorer-ui.rs   圖形介面（視窗、自訂協定、檔案操作）
+  bin/docdesk-ui.rs   圖形介面（視窗、自訂協定、檔案操作）
   main.rs              命令列進入點
   config.rs            設定與命令列參數
   scan.rs              目錄掃描與依需求載入
-  render.rs            產生獨立的 explorer.html 和應用程式頁面
+  render.rs            產生獨立的 docdesk.html 和應用程式頁面
   save.rs              檔案建立、重新命名、移動和刪除（含路徑驗證）
   store.rs             收藏與最近瀏覽（SQLite）
   i18n.rs              四種語言的介面文字

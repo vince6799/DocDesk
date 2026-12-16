@@ -1,12 +1,12 @@
-# explorer 配置示例（复制为 explorer.toml 后修改；命令行参数优先级更高）
+# docdesk 配置示例（复制为 docdesk.toml 后修改；命令行参数优先级更高）
 
 # 索引根目录（相对路径相对于本配置文件所在目录）。未设置时，UI 启动后会自动弹出设置窗口让你选择
 # 索引根目录，可以是单个路径，也可以是数组（最多 50 个）。同名目录会自动区分（如 "docs (2)"）
 # root = "../"
 # root = ["../TVO-10949", "../Mac"]
 
-# 输出 HTML，默认为第一个根目录下的 explorer.html
-# output = "explorer.html"
+# 输出 HTML，默认为第一个根目录下的 docdesk.html
+# output = "docdesk.html"
 
 # 定时检查是否需要重新索引的间隔（分钟），最小 10，默认 60
 interval-minutes = 60

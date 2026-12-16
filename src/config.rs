@@ -18,8 +18,8 @@ pub const DEFAULT_RECENT_MAX: usize = 100;
 pub const MAX_RECENT_MAX: usize = 1000;
 /// 索引根目录的最多个数
 pub const MAX_ROOTS: usize = 50;
-pub const CONFIG_FILE_NAME: &str = "explorer.toml";
-pub const OUTPUT_FILE_NAME: &str = "explorer.html";
+pub const CONFIG_FILE_NAME: &str = "docdesk.toml";
+pub const OUTPUT_FILE_NAME: &str = "docdesk.html";
 
 pub const DEFAULT_EXCLUDE: &[&str] = &[
     ".git", ".gitnexus", "node_modules", "__pycache__", ".DS_Store", ".venv", "target",
@@ -106,7 +106,7 @@ pub fn ext_matches(exts: &HashSet<String>, file_name: &str) -> bool {
 #[derive(Parser, Debug)]
 #[command(name = "docdesk-cli", version, about = "生成可离线打开的文件资源管理器 HTML，并定时重新索引")]
 pub struct Cli {
-    /// 配置文件路径（TOML）。默认读取可执行文件同目录下的 explorer.toml（若存在）
+    /// 配置文件路径（TOML）。默认读取可执行文件同目录下的 docdesk.toml（若存在）
     #[arg(short, long)]
     pub config: Option<PathBuf>,
 
@@ -114,7 +114,7 @@ pub struct Cli {
     #[arg(short, long)]
     pub root: Vec<PathBuf>,
 
-    /// 输出 HTML 路径（默认：第一个根目录下的 explorer.html）
+    /// 输出 HTML 路径（默认：第一个根目录下的 docdesk.html）
     #[arg(short, long)]
     pub output: Option<PathBuf>,
 
@@ -155,7 +155,7 @@ pub struct Cli {
     pub lang: Option<String>,
 }
 
-/// 配置文件（explorer.toml）中的字段，均为可选
+/// 配置文件（docdesk.toml）中的字段，均为可选
 /// 配置文件中的 root：单个路径（旧格式）或路径数组
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(untagged)]
@@ -538,7 +538,7 @@ impl Config {
         !self.roots.is_empty()
     }
 
-    /// 默认输出位置（第一个根目录下的 explorer.html）
+    /// 默认输出位置（第一个根目录下的 docdesk.html）
     fn default_output(&self) -> Option<PathBuf> {
         self.roots.first().map(|r| r.path.join(OUTPUT_FILE_NAME))
     }
@@ -655,7 +655,7 @@ mod tests {
             extensions: default_exts(),
             exclude: DEFAULT_EXCLUDE.iter().map(|s| s.to_string()).collect(),
             once: false,
-            config_path: dir.join("explorer-test.toml"),
+            config_path: dir.join("docdesk-test.toml"),
             log_dir: dir.to_path_buf(),
         }
     }
@@ -683,7 +683,7 @@ mod tests {
 
     #[test]
     fn labels_are_unique_and_limit_enforced() {
-        let base_dir = std::env::temp_dir().join(format!("explorer-roots-{}", std::process::id()));
+        let base_dir = std::env::temp_dir().join(format!("docdesk-roots-{}", std::process::id()));
         let mut dirs = Vec::new();
         for i in 0..(MAX_ROOTS + 1) {
             let d = base_dir.join(format!("g{i}")).join("docs");
@@ -758,24 +758,24 @@ mod tests {
 
     #[test]
     fn copy_dir_all_copies_nested_files() {
-        let base = std::env::temp_dir().join(format!("explorer-copy-{}", std::process::id()));
+        let base = std::env::temp_dir().join(format!("docdesk-copy-{}", std::process::id()));
         let _ = fs::remove_dir_all(&base);
         let src = base.join("old");
         fs::create_dir_all(src.join("sub")).unwrap();
-        fs::write(src.join("explorer.toml"), "language = \"en\"\n").unwrap();
+        fs::write(src.join("docdesk.toml"), "language = \"en\"\n").unwrap();
         fs::write(src.join("sub/doc-reader.sqlite3-wal"), b"wal").unwrap();
         let dst = base.join("new");
         copy_dir_all(&src, &dst).unwrap();
-        assert_eq!(fs::read_to_string(dst.join("explorer.toml")).unwrap(), "language = \"en\"\n");
+        assert_eq!(fs::read_to_string(dst.join("docdesk.toml")).unwrap(), "language = \"en\"\n");
         assert_eq!(fs::read(dst.join("sub/doc-reader.sqlite3-wal")).unwrap(), b"wal");
         let _ = fs::remove_dir_all(&base);
     }
 
     #[test]
     fn persist_language_only_touches_the_language_line() {
-        let dir = std::env::temp_dir().join(format!("explorer-lang-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("docdesk-lang-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("explorer.toml");
+        let path = dir.join("docdesk.toml");
 
         // 没有配置文件：创建只含 language 的文件
         let _ = fs::remove_file(&path);
@@ -801,10 +801,10 @@ mod tests {
 
     #[test]
     fn save_then_resolve_roundtrip() {
-        let root = std::env::temp_dir().join(format!("explorer-test-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("docdesk-test-{}", std::process::id()));
         fs::create_dir_all(&root).unwrap();
         let mut cfg = base(&root);
-        cfg.config_path = root.join("explorer-test.toml");
+        cfg.config_path = root.join("docdesk-test.toml");
 
         let new = cfg
             .with_settings(&input(root.to_str().unwrap(), 30, "dark", 256))

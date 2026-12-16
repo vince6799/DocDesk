@@ -435,7 +435,7 @@ mod lazy_tests {
             .duration_since(UNIX_EPOCH)
             .map(|d| d.as_nanos())
             .unwrap_or(0);
-        let base = std::env::temp_dir().join(format!("explorer-lazy-{}-{nanos}", std::process::id()));
+        let base = std::env::temp_dir().join(format!("docdesk-lazy-{}-{nanos}", std::process::id()));
         let root = base.join("docs");
         fs::create_dir_all(root.join("a/deep")).unwrap();
         fs::write(root.join("a/x.md"), "x").unwrap();
@@ -452,7 +452,7 @@ mod lazy_tests {
             extensions: ["md", "html"].iter().map(|s| s.to_string()).collect::<HashSet<_>>(),
             exclude: HashSet::new(),
             once: true,
-            config_path: base.join("explorer.toml"),
+            config_path: base.join("docdesk.toml"),
             log_dir: base.clone(),
             lang_setting: None,
             lang: Lang::En,

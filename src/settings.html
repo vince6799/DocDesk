@@ -122,7 +122,7 @@ button:disabled{opacity:.5;cursor:default;filter:none}
 <script>
 const INIT = /*__INIT__*/null;
 const $ = (id) => document.getElementById(id);
-// 通过导航把操作交给 Rust 端（app://<动作>?参数），见 explorer-ui.rs 的导航拦截
+// 通过导航把操作交给 Rust 端（app://<动作>?参数），见 docdesk-ui.rs 的导航拦截
 // 数组值会重复写入同名参数（例如多个 root）
 const go = (path, params) => {
   const sp = new URLSearchParams();
@@ -190,7 +190,7 @@ $("pickLog").onclick = () => go("pick-log");
 $("save").onclick = () => {
   msg(T("s.saving"));
   go("save", {
-    // 参数名必须与 explorer-ui.rs 解析的 root 一致（每个目录一个 root 参数）
+    // 参数名必须与 docdesk-ui.rs 解析的 root 一致（每个目录一个 root 参数）
     root: roots.map((r) => r.trim()).filter((r) => r.length > 0),
     intervalMinutes: $("interval").value,
     theme: $("theme").value,
