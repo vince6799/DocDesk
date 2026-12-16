@@ -1,0 +1,109 @@
+# DocDesk
+
+[English](README.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md)
+
+**DocDesk** 是一款桌面文件瀏覽與管理工具。索引指定的資料夾、預覽其中的 Markdown、HTML 等文件，並可直接編輯、新增、移動或刪除檔案。
+
+## 功能
+
+- **多個根目錄：** 可同時索引最多 50 個資料夾，左側目錄樹頂層會列出各個根目錄。
+- **依需求載入：** 啟動時只讀取每個根目錄的第一層；展開資料夾時再讀取下一層。背景工作會逐步預先載入更深的層級，讓大型文件庫也能快速開啟。
+- **預覽與原始碼：** 可預覽或查看 Markdown、HTML、TXT、CSV 等檔案的原始碼。HTML 頁面會在沙箱 iframe 中顯示，也可以在頁面內按 Esc 離開全螢幕。
+- **Mermaid 圖表：** 直接呈現文件中的 Mermaid 圖表。呈現時會修正常見語法問題，不會修改原始檔案。
+- **直接編輯：** 可直接編輯 Markdown 和 HTML 原始碼，按 `Ctrl/⌘+S` 儲存。有尚未儲存的變更時，切換檔案前會先詢問。
+- **檔案管理：** 可新增資料夾和檔案、重新命名、刪除，也可拖放移動檔案或資料夾。新檔案的副檔名必須先在設定中啟用。
+- **檔案檢視：** 可切換清單檢視和圖示檢視，並依名稱、類型、大小、建立時間或修改時間排序；資料夾會排在前面。
+- **收藏與最近瀏覽：** 資料儲存在應用程式資料庫中，更新應用程式後仍會保留。
+- **全螢幕與最大化：** 最大化內容區時會隱藏側邊欄和工具列；也可在獨立的全螢幕視窗中只顯示目前文件。
+- **多語言：** 支援簡體中文、繁體中文、英文和日文。首次啟動時會依系統語言選擇；若系統語言不受支援則使用英文。
+- **佈景主題：** 淺色、深色，或跟隨系統設定。
+
+## 下載與安裝
+
+請從 [GitHub Releases](https://github.com/vince-ding_tmemu/DocDesk/releases) 下載適用於您平台的安裝檔。macOS 使用者解壓縮 `.app` 後，將它拖曳至「應用程式」即可。
+
+### 從原始碼建置
+
+安裝穩定版 [Rust](https://rustup.rs/)，然後執行：
+
+```bash
+cargo build --release
+```
+
+建置產物：
+
+- `target/release/explorer-ui`：DocDesk 圖形介面
+- `target/release/explorer`：命令列工具，可產生獨立的 `explorer.html`
+
+打包 macOS 應用程式：
+
+```bash
+packaging/macos/make-app.sh target/release/explorer-ui dist 0.1.0
+# 產物：dist/DocDesk.app
+```
+
+## 使用方式
+
+### 圖形介面
+
+1. 首次啟動時會自動開啟「設定」視窗，可新增一個或多個要索引的資料夾。
+2. 在側邊欄選取目錄，或在上方檔案清單選取檔案，即可查看內容。
+3. 可在設定中調整檢查間隔、佈景主題、介面語言、單一檔案內容上限、索引副檔名、記錄檔目錄和最近瀏覽數量。
+
+### 命令列
+
+```bash
+explorer -r /path/to/dir                 # 指定根目錄，每 60 分鐘檢查一次
+explorer -r /path/to/dir -r /other       # 重複使用 -r 新增多個根目錄
+explorer -r /path/to/dir -i 30 -t dark   # 每 30 分鐘檢查一次並使用深色佈景主題
+explorer -r /path/to/dir --once          # 只產生一次 explorer.html，然後結束
+explorer -c explorer.toml                # 讀取設定檔
+```
+
+設定選項請參閱 [`explorer.example.toml`](explorer.example.toml)。優先順序：命令列參數 > 設定檔 > 預設值。
+
+### 快速鍵
+
+| 操作 | 快速鍵 |
+| --- | --- |
+| 顯示或隱藏目錄樹 | `Ctrl/⌘+B` |
+| 儲存目前編輯 | `Ctrl/⌘+S` |
+| 離開全螢幕或最大化 | `Esc` |
+
+## 資料與記錄檔
+
+| 資料 | macOS | Windows | Linux |
+| --- | --- | --- | --- |
+| 設定、收藏與最近瀏覽 | `~/Library/Application Support/DocDesk/` | `%APPDATA%\\DocDesk\\` | `~/.local/share/DocDesk/` |
+| 記錄檔（圖形介面預設位置） | 應用程式所在目錄（可在設定中變更） | 同左 | 同左 |
+
+資料儲存在應用程式套件之外，更新或重新安裝應用程式時不會被清除。從舊版 Doc Reader 升級時，DocDesk 會在首次啟動時複製舊資料目錄，並保留原目錄。
+
+## 注意事項
+
+- 檢查間隔不能短於 10 分鐘。
+- `explorer.html` 以及 `target/`、`.git/` 等預設排除項目不會被索引。
+- 圖形介面會透過檔案指紋（路徑、大小和修改時間）判斷檔案是否變更；偵測到變更後會重新整理頁面。
+- CI 已設定 Windows 和 Linux 建置，但目前主要在 macOS 上驗證本專案。
+
+## 專案結構
+
+```
+src/
+  bin/explorer-ui.rs   圖形介面（視窗、自訂協定、檔案操作）
+  main.rs              命令列進入點
+  config.rs            設定與命令列參數
+  scan.rs              目錄掃描與依需求載入
+  render.rs            產生獨立的 explorer.html 和應用程式頁面
+  save.rs              檔案建立、重新命名、移動和刪除（含路徑驗證）
+  store.rs             收藏與最近瀏覽（SQLite）
+  i18n.rs              四種語言的介面文字
+  template.html        單一檔案頁面（HTML、CSS 和 JavaScript）
+assets/                Mermaid 指令碼及其授權條款
+packaging/macos/       macOS 應用程式打包指令碼
+site/                  GitHub Pages 專案介紹頁
+```
+
+## 第三方元件
+
+- [Mermaid](https://github.com/mermaid-js/mermaid)，採用 MIT 授權（請參閱 `assets/mermaid.LICENSE`）

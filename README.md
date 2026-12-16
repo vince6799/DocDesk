@@ -1,108 +1,109 @@
 # DocDesk
 
-**DocDesk** 是一个文档浏览与管理工具：索引指定的文件夹，渲染其中的 Markdown、HTML 等文档，并且可以直接编辑、新建、移动、删除文件。
-（DocDesk is a desktop app for browsing and managing Markdown/HTML document folders: render, edit, and organize files in place.）
+[English](README.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md)
 
-## 功能
+**DocDesk** is a desktop app for browsing and managing documents. Index selected folders, preview Markdown and HTML files, and edit, create, move, or delete files in place.
 
-- **多根目录索引**：可以同时索引最多 50 个文件夹，左侧目录树顶层列出各个根目录。
-- **按需加载**：启动时只读取每个根目录的第一层，展开目录时再读取下一层，后台慢速预取更深的层级，大目录也能快速打开。
-- **渲染与源码**：Markdown、HTML、TXT、CSV 等文件可以渲染预览或查看源码；HTML 页面在沙箱 iframe 中显示，页面内按 Esc 也能退出全屏。
-- **Mermaid 流程图**：内置 Mermaid 渲染，文档中的流程图直接显示；渲染时自动修复常见语法问题，不修改原文件。
-- **直接编辑**：可渲染的文件（Markdown / HTML）可以切换到源码直接编辑，`Ctrl/⌘+S` 保存；有未保存修改时切换文件会先询问。
-- **文件管理**：右键新建目录和文件（扩展名须在设置中允许），重命名、删除，拖放移动文件或目录。
-- **文件列表**：列表视图与图标视图，可以按名称、类型、大小、创建时间、修改时间排序，目录始终在前。
-- **收藏与最近浏览**：保存在应用数据库中，更新应用不会丢失。
-- **全屏与最大化**：内容区可以最大化（隐藏左侧和顶部）或全屏显示（独立窗口，只显示当前文档）。
-- **多语言**：简体中文、繁体中文、英文、日文；首次启动按系统语言自动选择，不支持的语言使用英文。
-- **主题**：浅色、深色，或跟随系统。
+## Features
 
-## 下载与安装
+- **Multiple roots:** Index up to 50 folders at once. Each root appears at the top level of the folder tree.
+- **On-demand loading:** Load only the first level at startup, then load each folder as it is opened. A background task gradually preloads deeper levels to keep large libraries responsive.
+- **Preview and source:** Preview or view the source of Markdown, HTML, TXT, CSV, and other supported files. HTML pages open in a sandboxed iframe; press Esc inside the page to leave fullscreen.
+- **Mermaid diagrams:** Render Mermaid diagrams in documents. Common syntax issues are corrected for rendering without changing the source file.
+- **In-place editing:** Edit Markdown and HTML source directly. Press `Ctrl/⌘+S` to save. DocDesk asks before switching files when there are unsaved changes.
+- **File management:** Create folders and files, rename or delete items, and move files or folders by dragging them. New file extensions must be enabled in settings.
+- **File views:** Switch between list and icon views. Sort by name, type, size, creation time, or modification time; folders stay at the top.
+- **Favorites and recent documents:** Stored in the app database and kept when the app is updated.
+- **Fullscreen and maximize:** Maximize the content area to hide the sidebar and toolbar, or open the current document in a separate fullscreen window.
+- **Languages:** Simplified Chinese, Traditional Chinese, English, and Japanese. The first launch follows the system language; unsupported system languages use English.
+- **Themes:** Light, dark, or follow the system setting.
 
-请到 Releases 页面下载对应平台的安装包（macOS 为 `.app`，解压后拖入「应用程序」即可）。
+## Download and install
 
-### 从源码构建
+Download an installer for your platform from [GitHub Releases](https://github.com/vince-ding_tmemu/DocDesk/releases). On macOS, unzip the `.app` and drag it to Applications.
 
-需要安装 [Rust](https://rustup.rs/)（稳定版）。
+### Build from source
+
+Install stable [Rust](https://rustup.rs/), then run:
 
 ```bash
 cargo build --release
 ```
 
-产物：
+Build outputs:
 
-- `target/release/explorer-ui`：图形界面（DocDesk）
-- `target/release/explorer`：命令行工具，只生成独立的 `explorer.html`
+- `target/release/explorer-ui`: DocDesk graphical app
+- `target/release/explorer`: Command-line tool that generates a standalone `explorer.html`
 
-macOS 应用包：
+To package the macOS app:
 
 ```bash
 packaging/macos/make-app.sh target/release/explorer-ui dist 0.1.0
-# 产物：dist/DocDesk.app
+# Output: dist/DocDesk.app
 ```
 
-## 使用
+## Usage
 
-### 图形界面
+### Graphical app
 
-1. 首次启动时会自动弹出「设置」窗口，添加要索引的文件夹（可以添加多个）。
-2. 在左侧选择目录，或在上方文件列表中选择文件，右侧显示内容。
-3. 设置窗口中还可以调整检查间隔、主题、界面语言、单文件内容上限、索引的扩展名、日志目录和最近浏览数量。
+1. On first launch, the Settings window opens. Add one or more folders to index.
+2. Select a folder in the sidebar or a file in the top file list to show its contents.
+3. In Settings, you can change the refresh interval, theme, interface language, per-file content limit, indexed extensions, log directory, and recent-document limit.
 
-### 命令行
+### Command line
 
 ```bash
-explorer -r /path/to/dir                 # 指定根目录，每 60 分钟检查一次
-explorer -r /path/to/dir -r /other       # 多个根目录（重复使用 -r）
-explorer -r /path/to/dir -i 30 -t dark   # 间隔 30 分钟、深色主题
-explorer -r /path/to/dir --once          # 只生成一次 explorer.html 后退出
-explorer -c explorer.toml                # 使用配置文件
+explorer -r /path/to/dir                 # Set a root; check every 60 minutes
+explorer -r /path/to/dir -r /other       # Add multiple roots with repeated -r options
+explorer -r /path/to/dir -i 30 -t dark   # Check every 30 minutes and use the dark theme
+explorer -r /path/to/dir --once          # Generate explorer.html once, then exit
+explorer -c explorer.toml                # Load a configuration file
 ```
 
-配置文件示例见 [`explorer.example.toml`](explorer.example.toml)。优先级：命令行参数 > 配置文件 > 默认值。
+See [`explorer.example.toml`](explorer.example.toml) for configuration options. Priority order: command-line arguments > configuration file > defaults.
 
-### 快捷键
+### Keyboard shortcuts
 
-| 操作 | 快捷键 |
+| Action | Shortcut |
 | --- | --- |
-| 显示 / 隐藏目录树 | `Ctrl/⌘+B` |
-| 保存当前编辑 | `Ctrl/⌘+S` |
-| 退出全屏或最大化 | `Esc` |
+| Show or hide the folder tree | `Ctrl/⌘+B` |
+| Save the current edit | `Ctrl/⌘+S` |
+| Exit fullscreen or maximize mode | `Esc` |
 
-## 数据与日志位置
+## Data and logs
 
-| 内容 | macOS | Windows | Linux |
+| Data | macOS | Windows | Linux |
 | --- | --- | --- | --- |
-| 设置、收藏与最近浏览数据库 | `~/Library/Application Support/DocDesk/` | `%APPDATA%\DocDesk\` | `~/.local/share/DocDesk/` |
-| 日志（图形界面默认） | 应用所在目录（可在设置中修改） | 同左 | 同左 |
+| Settings, favorites, and recent documents | `~/Library/Application Support/DocDesk/` | `%APPDATA%\\DocDesk\\` | `~/.local/share/DocDesk/` |
+| Logs (graphical app default) | App directory (can be changed in Settings) | Same | Same |
 
-数据位于应用包之外，更新或重装应用不会清除。从旧版本（Doc Reader）升级时，首次启动会把旧数据目录完整复制一次，旧目录保留不删。
+Data is stored outside the app bundle and is kept when the app is updated or reinstalled. When upgrading from the older Doc Reader app, DocDesk copies the old data directory on first launch and leaves the original directory in place.
 
-## 注意
+## Notes
 
-- 检查间隔小于 10 分钟会报错退出。
-- 输出文件 `explorer.html` 以及 `target/`、`.git/` 等默认排除项不会被索引。
-- 图形界面只读取文件指纹（路径、大小、修改时间）来判断是否变化，有变化时刷新页面。
-- Windows 与 Linux 的构建已在 CI 中配置，但本项目目前主要在 macOS 上验证。
+- Refresh intervals shorter than 10 minutes are rejected.
+- `explorer.html` and default exclusions such as `target/` and `.git/` are not indexed.
+- The graphical app checks file fingerprints (path, size, and modification time) and refreshes the page when a change is detected.
+- CI is configured to build on Windows and Linux, though the project is primarily tested on macOS.
 
-## 项目结构
+## Project structure
 
 ```
 src/
-  bin/explorer-ui.rs   图形界面（窗口、自定义协议、文件操作）
-  main.rs              命令行入口
-  config.rs            配置与命令行参数
-  scan.rs              目录扫描、按层加载
-  render.rs            生成独立的 explorer.html / 应用页面
-  save.rs              文件创建、重命名、移动、删除（带路径校验）
-  store.rs             收藏与最近浏览（SQLite）
-  i18n.rs              界面文案（四种语言）
-  template.html       页面（HTML + CSS + JavaScript，单文件）
-assets/                Mermaid 脚本及其许可证
-packaging/macos/       macOS 应用包脚本
-site/                  项目介绍页（GitHub Pages）
+  bin/explorer-ui.rs   GUI (window, custom protocol, file operations)
+  main.rs              Command-line entry point
+  config.rs            Configuration and command-line arguments
+  scan.rs              Directory scanning and on-demand loading
+  render.rs            Standalone explorer.html and app page generation
+  save.rs              File create, rename, move, and delete operations with path validation
+  store.rs             Favorites and recent documents (SQLite)
+  i18n.rs              Interface text in four languages
+  template.html        Single-file page (HTML, CSS, and JavaScript)
+assets/                Mermaid script and license
+packaging/macos/       macOS app packaging script
+site/                  GitHub Pages project site
 ```
 
-## 第三方组件
+## Third-party components
 
-- [Mermaid](https://github.com/mermaid-js/mermaid)（MIT 许可证，见 `assets/mermaid.LICENSE`）
+- [Mermaid](https://github.com/mermaid-js/mermaid), MIT licensed (see `assets/mermaid.LICENSE`)
