@@ -14,6 +14,12 @@ body{display:flex;flex-direction:column;margin:0;font:13px/1.5 -apple-system,Bli
 h1{font-size:16px;margin:0 0 16px}
 .form{flex:1;min-height:0;overflow-y:auto;padding:20px 22px 8px}
 .bottom{flex-shrink:0;padding:10px 22px 16px;border-top:1px solid var(--border);background:var(--bg)}
+.settings-tabs{display:flex;gap:4px;margin-bottom:16px;border-bottom:1px solid var(--border)}
+.settings-tab{flex:1;height:auto;min-height:36px;padding:6px 8px;border:0;border-bottom:2px solid transparent;border-radius:6px 6px 0 0;background:transparent;color:var(--sub);font-weight:600;white-space:normal;text-align:center}
+.settings-tab[aria-selected="true"]{border-bottom-color:var(--accent);color:var(--accent)}
+.settings-tab:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.settings-panel[hidden]{display:none!important}
+.settings-panel .field:last-child{margin-bottom:0}
 .field{margin-bottom:14px}
 label{display:block;font-weight:600;margin-bottom:4px}
 .hint{color:var(--sub);font-size:12px;margin-top:3px}
@@ -43,6 +49,9 @@ button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
 .root-row .del{width:26px;height:26px;padding:0;border:0;background:transparent;color:var(--sub);font-size:16px}
 .root-row .del:hover{background:var(--bg);color:var(--err)}
 .root-empty{display:flex;align-items:center;min-height:34px;padding:0 5px;color:var(--sub)}
+.check-row{display:flex;align-items:center;gap:8px}
+.check-row input{width:16px;height:16px;padding:0;margin:0;accent-color:var(--accent)}
+.check-row span{font-weight:600}
 button:disabled{opacity:.5;cursor:default;filter:none}
 #msg{min-height:0}
 #msg:empty{display:none}
@@ -54,6 +63,14 @@ button:disabled{opacity:.5;cursor:default;filter:none}
 <body>
 <div class="form">
 <h1 data-i18n="s.title">设置</h1>
+
+<div id="settings-tabs" class="settings-tabs" role="tablist" aria-label="设置分类">
+  <button id="tab-indexing" class="settings-tab" type="button" role="tab" aria-controls="panel-indexing" aria-selected="true" tabindex="0" data-i18n="s.section.indexing">索引与扫描</button>
+  <button id="tab-application" class="settings-tab" type="button" role="tab" aria-controls="panel-application" aria-selected="false" tabindex="-1" data-i18n="s.section.application">界面与应用行为</button>
+  <button id="tab-data" class="settings-tab" type="button" role="tab" aria-controls="panel-data" aria-selected="false" tabindex="-1" data-i18n="s.section.data">日志与历史记录</button>
+</div>
+
+<section id="panel-indexing" class="settings-panel" role="tabpanel" aria-labelledby="tab-indexing" tabindex="0">
 
 <div class="field">
   <div class="root-head">
@@ -69,6 +86,27 @@ button:disabled{opacity:.5;cursor:default;filter:none}
   <input id="interval" type="number" min="10" step="1">
   <div class="hint" data-i18n="s.interval.hint">最小 10 分钟。每次检查只比较文件指纹，有变化才重新索引。</div>
 </div>
+
+<div class="field">
+  <label for="maxsize" data-i18n="s.maxsize">单文件嵌入内容上限（KB）</label>
+  <input id="maxsize" type="number" min="1" step="1">
+  <div class="hint" data-i18n="s.maxsize.hint">超过该大小的文件只列出，不显示内容。</div>
+</div>
+
+<div class="field">
+  <label for="exts" data-i18n="s.exts">索引的文件扩展名</label>
+  <input id="exts" type="text" spellcheck="false" placeholder="md, htm, html, txt, csv">
+  <div class="hint" data-i18n="s.exts.hint">逗号分隔，例如 md, html, txt。只有这些扩展名的文件会被索引。</div>
+</div>
+
+<div class="field">
+  <label for="exclude"><span data-i18n="s.exclude">额外排除的目录名</span> <span id="excludeCount" class="hint" style="display:inline;font-weight:normal"></span></label>
+  <textarea id="exclude" rows="3" spellcheck="false"></textarea>
+  <div class="hint" data-i18n="s.exclude.hint">每行一个名称，匹配任意层级的同名目录；最多 100 个。默认排除项不计入。</div>
+</div>
+</section>
+
+<section id="panel-application" class="settings-panel" role="tabpanel" aria-labelledby="tab-application" tabindex="0" hidden>
 
 <div class="field">
   <label for="theme" data-i18n="s.theme">主题</label>
@@ -101,22 +139,12 @@ button:disabled{opacity:.5;cursor:default;filter:none}
 </div>
 
 <div class="field">
-  <label for="maxsize" data-i18n="s.maxsize">单文件嵌入内容上限（KB）</label>
-  <input id="maxsize" type="number" min="1" step="1">
-  <div class="hint" data-i18n="s.maxsize.hint">超过该大小的文件只列出，不显示内容。</div>
+  <label class="check-row"><input id="checkUpdates" type="checkbox" checked><span data-i18n="s.checkUpdates">自动检查更新</span></label>
+  <div class="hint" data-i18n="s.checkUpdates.hint">启动时和之后每 24 小时检查一次；只向 GitHub 查询版本，不上传本地文件或路径。</div>
 </div>
+</section>
 
-<div class="field">
-  <label for="exts" data-i18n="s.exts">索引的文件扩展名</label>
-  <input id="exts" type="text" spellcheck="false" placeholder="md, htm, html, txt, csv">
-  <div class="hint" data-i18n="s.exts.hint">逗号分隔，例如 md, html, txt。只有这些扩展名的文件会被索引。</div>
-</div>
-
-<div class="field">
-  <label for="exclude"><span data-i18n="s.exclude">额外排除的目录名</span> <span id="excludeCount" class="hint" style="display:inline;font-weight:normal"></span></label>
-  <textarea id="exclude" rows="3" spellcheck="false"></textarea>
-  <div class="hint" data-i18n="s.exclude.hint">每行一个名称，匹配任意层级的同名目录；最多 20 个。默认排除项不计入。</div>
-</div>
+<section id="panel-data" class="settings-panel" role="tabpanel" aria-labelledby="tab-data" tabindex="0" hidden>
 
 <div class="field">
   <label for="logdir" data-i18n="s.logdir">日志目录</label>
@@ -132,6 +160,7 @@ button:disabled{opacity:.5;cursor:default;filter:none}
   <input id="recent" type="number" min="1" max="1000" step="1">
   <div class="hint" data-i18n="s.recent.hint">超出数量时移除最早的记录（1–1000，默认 100）。</div>
 </div>
+</section>
 
 </div>
 
@@ -157,7 +186,7 @@ const go = (path, params) => {
 const msg = (text, cls) => { const m = $("msg"); m.textContent = text; m.className = cls || ""; };
 
 const MAX_ROOTS = INIT.maxRoots || 50;
-const MAX_EXCLUDES = INIT.maxExcludes || 20;
+const MAX_EXCLUDES = INIT.maxExcludes || 100;
 let roots = [];
 // 添加按钮打开系统目录选择器；已选根目录集中显示在可滚动列表中
 function renderRoots() {
@@ -198,6 +227,7 @@ function fill(v) {
   $("theme").value = v.theme;
   $("language").value = v.language || "auto";
   $("closeBehavior").value = v.closeBehavior || "exit";
+  $("checkUpdates").checked = v.checkUpdates !== false;
   $("maxsize").value = v.maxSizeKb;
   $("exts").value = v.extensions;
   $("exclude").value = v.exclude || "";
@@ -221,6 +251,32 @@ const T = (k, ...a) => (I18N[k] !== undefined ? I18N[k] : k).replace(/\{(\d+)\}/
 document.documentElement.lang = INIT.lang || "en";
 document.title = T("s.title");
 document.querySelectorAll("[data-i18n]").forEach((e) => { e.textContent = T(e.dataset.i18n); });
+const settingTabs = [...document.querySelectorAll(".settings-tab")];
+const settingPanels = settingTabs.map((tab) => document.getElementById(tab.getAttribute("aria-controls")));
+$("settings-tabs").setAttribute("aria-label", T("s.section.label"));
+function activateSettingsTab(index, focusTab = false) {
+  settingTabs.forEach((tab, i) => {
+    const selected = i === index;
+    tab.setAttribute("aria-selected", selected ? "true" : "false");
+    tab.tabIndex = selected ? 0 : -1;
+    settingPanels[i].hidden = !selected;
+  });
+  if (focusTab) settingTabs[index].focus();
+  document.querySelector(".form").scrollTop = 0;
+}
+settingTabs.forEach((tab, index) => {
+  tab.onclick = () => activateSettingsTab(index);
+  tab.onkeydown = (event) => {
+    let next = index;
+    if (event.key === "ArrowRight") next = (index + 1) % settingTabs.length;
+    else if (event.key === "ArrowLeft") next = (index + settingTabs.length - 1) % settingTabs.length;
+    else if (event.key === "Home") next = 0;
+    else if (event.key === "End") next = settingTabs.length - 1;
+    else return;
+    event.preventDefault();
+    activateSettingsTab(next, true);
+  };
+});
 fill(INIT);
 applyTheme(INIT.theme);
 $("theme").onchange = () => applyTheme($("theme").value);
@@ -244,6 +300,7 @@ $("save").onclick = () => {
     recentMax: $("recent").value,
     language: $("language").value,
     closeBehavior: $("closeBehavior").value,
+    checkUpdates: $("checkUpdates").checked,
   });
 };
 

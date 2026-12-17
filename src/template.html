@@ -95,6 +95,7 @@ td.dim{color:var(--muted)}
 #viewer{flex:1;min-height:0;display:flex;flex-direction:column}
 #viewer-bar{display:flex;align-items:center;gap:8px;padding:4px 10px;border-bottom:1px solid var(--border-soft);background:var(--header)}
 #viewer-head{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-family:ui-monospace,Menlo,Consolas,monospace;color:var(--sub)}
+#viewer-head .deleted-marker{margin-left:8px;color:#cf222e;font:600 11px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
 #viewer-tools{display:flex;gap:4px}
 #viewer-tools.hidden{display:none}
 #body{flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden}
@@ -459,9 +460,49 @@ function renderContentStatus(file, text) {
   }));
 }
 
-async function writeFileContent(path, content, encoding, lineEnding, encodingOnly = false) {
+async function confirmDeletedSave(path) {
+  return new Promise((resolve) => dialog({
+    title: T("save.deleted.title"),
+    message: T("save.deleted.prompt", path),
+    okText: T("save.deleted.recreate"),
+    onOk: () => resolve(true),
+    onCancel: () => resolve(false),
+  }));
+}
+
+async function confirmDeletedParentSave(path) {
+  return new Promise((resolve) => dialog({
+    title: T("save.deleted.parentTitle"),
+    message: T("save.deleted.parentPrompt", path),
+    okText: T("save.deleted.recreateTree"),
+    onOk: () => resolve(true),
+    onCancel: () => resolve(false),
+  }));
+}
+
+async function confirmDeletedOverwrite(path) {
+  return new Promise((resolve) => dialog({
+    title: T("save.deleted.conflictTitle"),
+    message: T("save.deleted.conflict", path),
+    okText: T("save.deleted.overwrite"),
+    danger: true,
+    onOk: () => resolve(true),
+    onCancel: () => resolve(false),
+  }));
+}
+
+async function writeFileContent(path, content, encoding, lineEnding, encodingOnly = false, recreateMissing = false, overwriteConflict = false, createMissingParents = false) {
   if (fileWritePending) return false;
+  if (state.file && state.file.path === path && state.file.conflict && !overwriteConflict && !recreateMissing) {
+    if (!await confirmDeletedOverwrite(path)) return false;
+    return writeFileContent(path, content, encoding, lineEnding, encodingOnly, false, true);
+  }
   fileWritePending = true;
+  let needsRecreateConfirmation = false;
+  let needsParentRecreationConfirmation = false;
+  let missingParentPath = path;
+  let needsOverwriteConfirmation = false;
+  let saved = false;
   if (state.file && state.file.path === path) {
     renderContentStatus(state.file, edit && edit.path === path ? edit.text : content);
   }
@@ -469,50 +510,97 @@ async function writeFileContent(path, content, encoding, lineEnding, encodingOnl
     const r = await fetch("doc-reader://localhost/save", {
       method: "POST",
       headers: { "Content-Type": "text/plain" },
-      body: JSON.stringify({ path, content, encoding: encoding.name, bom: encoding.bom, line_ending: lineEnding.name, encoding_only: encodingOnly }),
+      body: JSON.stringify({ path, content, encoding: encoding.name, bom: encoding.bom, line_ending: lineEnding.name, encoding_only: encodingOnly, recreate_missing: recreateMissing, create_missing_parents: createMissingParents }),
     });
     const j = await r.json();
-    if (!j.ok) throw new Error(j.error || "unknown");
+    if (!j.ok && j.code === "source_parent_missing") {
+      needsParentRecreationConfirmation = true;
+      missingParentPath = j.path || path;
+      if (state.file && state.file.path === path) {
+        state.file.deleted = true;
+        state.file.conflict = false;
+        renderViewerHead();
+      }
+    } else if (!j.ok && j.code === "source_deleted" && !recreateMissing) {
+      needsRecreateConfirmation = true;
+      if (state.file && state.file.path === path) {
+        state.file.deleted = true;
+        state.file.conflict = false;
+        renderViewerHead();
+      }
+    } else if (!j.ok && j.code === "source_exists") {
+      needsOverwriteConfirmation = true;
+      if (state.file && state.file.path === path) {
+        state.file.deleted = true;
+        state.file.conflict = true;
+        renderViewerHead();
+      }
+    } else if (!j.ok && j.code === "root_missing") {
+      setSaveStatus(T("save.deleted.rootMissing"), true);
+      if (state.file && state.file.path === path) {
+        state.file.deleted = true;
+        state.file.conflict = false;
+        renderViewerHead();
+      }
+    } else if (!j.ok) {
+      throw new Error(j.error || "unknown");
+    } else {
+      saved = true;
 
-    const size = Number.isFinite(j.size) ? j.size : null;
-    const logicalText = normalizeLineEndings(content);
-    DATA.files[path] = logicalText;
-    DATA.encodings = DATA.encodings || {};
-    DATA.encodings[path] = { ...encoding };
-    DATA.lineEndings = DATA.lineEndings || {};
-    DATA.lineEndings[path] = { ...lineEnding };
-    const node = NODE_BY_PATH.get(path);
-    if (node) {
-      if (size !== null) node.size = size;
-      node.encoding = { ...encoding };
-      node.lineEnding = { ...lineEnding };
+      const size = Number.isFinite(j.size) ? j.size : null;
+      const logicalText = normalizeLineEndings(content);
+      DATA.files[path] = logicalText;
+      DATA.encodings = DATA.encodings || {};
+      DATA.encodings[path] = { ...encoding };
+      DATA.lineEndings = DATA.lineEndings || {};
+      DATA.lineEndings[path] = { ...lineEnding };
+      const node = NODE_BY_PATH.get(path);
+      if (node) {
+        if (size !== null) node.size = size;
+        node.encoding = { ...encoding };
+        node.lineEnding = { ...lineEnding };
+        node.deleted = false;
+        node.conflict = false;
+      }
+      if (state.file && state.file.path === path) {
+        if (size !== null) state.file.size = size;
+        state.file.encoding = { ...encoding };
+        state.file.lineEnding = { ...lineEnding };
+        state.file.deleted = false;
+        state.file.conflict = false;
+        renderViewerHead();
+        renderContentStatus(state.file, edit && edit.path === path ? edit.text : content);
+      }
+      if (edit && edit.path === path) {
+        edit.encoding = { ...encoding };
+        edit.lineEnding = { ...lineEnding };
+        edit.dirty = edit.text !== logicalText;
+      }
+      renderSaveBar();
+      setSaveStatus(T("save.ok"));
     }
-    if (state.file && state.file.path === path) {
-      if (size !== null) state.file.size = size;
-      state.file.encoding = { ...encoding };
-      state.file.lineEnding = { ...lineEnding };
-      const head = $("viewer-head");
-      const headText = [...head.childNodes].find((child) => child.nodeType === 3);
-      if (headText) headText.textContent = path + "    " + fmtSize(state.file.size);
-      renderContentStatus(state.file, edit && edit.path === path ? edit.text : content);
-    }
-    if (edit && edit.path === path) {
-      edit.encoding = { ...encoding };
-      edit.lineEnding = { ...lineEnding };
-      edit.dirty = edit.text !== logicalText;
-    }
-    renderSaveBar();
-    setSaveStatus(T("save.ok"));
-    return true;
   } catch (e) {
     setSaveStatus(T("save.fail", String(e && e.message || e)), true);
-    return false;
   } finally {
     fileWritePending = false;
     if (state.file && state.file.path === path) {
       renderContentStatus(state.file, edit && edit.path === path ? edit.text : DATA.files[path]);
     }
   }
+  if (needsParentRecreationConfirmation) {
+    if (!await confirmDeletedParentSave(missingParentPath)) return false;
+    return writeFileContent(path, content, encoding, lineEnding, encodingOnly, true, false, true);
+  }
+  if (needsRecreateConfirmation) {
+    if (!await confirmDeletedSave(path)) return false;
+    return writeFileContent(path, content, encoding, lineEnding, encodingOnly, true, false);
+  }
+  if (needsOverwriteConfirmation) {
+    if (!await confirmDeletedOverwrite(path)) return false;
+    return writeFileContent(path, content, encoding, lineEnding, encodingOnly, false, true);
+  }
+  if (saved && recreateMissing && typeof refreshIndexedData === "function") await refreshIndexedData();
+  return saved;
 }
 
 async function updateFileEncoding(file, nextEncoding) {
@@ -1577,6 +1665,28 @@ function hint(text) {
   const d = document.createElement("div"); d.className = "hint"; d.textContent = text; return d;
 }
 
+function renderViewerHead(file = state.file) {
+  const head = $("viewer-head");
+  head.replaceChildren();
+  if (!file) {
+    head.textContent = T("viewer.none");
+    head.title = "";
+    return;
+  }
+  head.appendChild(copyPathButton(file));
+  const label = document.createElement("span");
+  label.className = "viewer-file-label";
+  label.textContent = file.path + "    " + fmtSize(file.size);
+  head.appendChild(label);
+  if (file.deleted) {
+    const marker = document.createElement("span");
+    marker.className = "deleted-marker";
+    marker.textContent = "⚠ " + T(file.conflict ? "file.replaced" : "file.deleted");
+    head.appendChild(marker);
+  }
+  head.title = file.path;
+}
+
 // ---- 源码编辑（仅 UI 应用中的可渲染文件；保存经 doc-reader:// 协议交给 Rust 写回原文件） ----
 // edit: { path, text, dirty }，dirty 为未保存的修改
 let edit = null;
@@ -1608,7 +1718,13 @@ function askSave(proceed) {
   p.textContent = T("save.ask.msg", edit ? edit.path : "");
   const row = document.createElement("div");
   row.className = "btns";
-  const close = () => ov.remove();
+  let closed = false;
+  const close = (cancelled = true) => {
+    if (closed) return;
+    closed = true;
+    ov.remove();
+    if (cancelled && o.onCancel) o.onCancel();
+  };
   const mk = (label, cls, fn) => {
     const b = document.createElement("button");
     b.type = "button";
@@ -1647,7 +1763,6 @@ async function saveFile() {
 $("save-btn").onclick = () => saveFile();
 
 function renderViewer() {
-  const head = $("viewer-head");
   const body = $("body");
   body.textContent = "";
   const f = state.file;
@@ -1662,16 +1777,12 @@ function renderViewer() {
   $("mode-source").classList.toggle("on", state.mode !== "render");
   renderMaxBtn();
   renderFavBtn();
+  renderViewerHead(f);
 
   if (!f) {
-    head.textContent = T("viewer.none");
     body.appendChild(hint(T("hint.select")));
     return;
   }
-  head.textContent = "";
-  head.appendChild(copyPathButton(f));
-  head.appendChild(document.createTextNode(f.path + "    " + fmtSize(f.size)));
-  head.title = f.path;
 
   const text = DATA.files[f.path];
   if (text === undefined) {
@@ -1862,6 +1973,165 @@ function renderAll() {
   $("meta").textContent = DATA.stats ? T("meta", DATA.stats.files, DATA.stats.dirs, DATA.stats.text, DATA.generated) : DATA.generated;
 }
 
+async function refreshOpenDirectory(n, force = false) {
+  if (!n || n.type !== "dir") return;
+  if (n.path === "" && MULTI_ROOT) {
+    for (const root of n.children || []) await refreshOpenDirectory(root, true);
+    return;
+  }
+  const containsSelection = !!(state.file && state.file.path.startsWith(n.path + "/"));
+  if (!force && !n.open && n !== state.dir && !containsSelection) return;
+
+  const response = await api("tree", { path: n.path });
+  if (!Array.isArray(response.children)) throw new Error(response.error || "Could not refresh folder");
+  const previous = new Map((n.children || []).map((child) => [child.path, child]));
+  const retained = new Set();
+  const next = response.children.map((fresh) => {
+    const old = previous.get(fresh.path);
+    if (!old) return fresh;
+    retained.add(old);
+    const wasDirectory = old.type === "dir" && fresh.type === "dir";
+    const wasLoaded = wasDirectory && !old.lazy;
+    const oldChildren = old.children || [];
+    const oldOpen = old.open;
+    const selectedInside = !!(state.file && state.file.path.startsWith(fresh.path + "/"));
+    const currentInside = !!(state.dir && (state.dir === old || state.dir.path.startsWith(fresh.path + "/")));
+    Object.assign(old, fresh);
+    old.parent = n;
+    if (wasDirectory) {
+      old.open = oldOpen;
+      old.children = wasLoaded && (oldOpen || selectedInside || currentInside) ? oldChildren : [];
+      old.lazy = true;
+    } else {
+      old.deleted = false;
+    }
+    return old;
+  });
+
+  for (const old of previous.values()) {
+    if (retained.has(old)) continue;
+    if (state.file && under(state.file.path, old.path)) state.file.deleted = true;
+    if (state.dir && under(state.dir.path, old.path)) state.dir = n;
+  }
+  n.children = next;
+  n.lazy = false;
+
+  for (const child of next) {
+    if (child.type !== "dir") continue;
+    const selectedInside = !!(state.file && state.file.path.startsWith(child.path + "/"));
+    if (child.open || child === state.dir || selectedInside) await refreshOpenDirectory(child, true);
+  }
+}
+
+async function refreshSelectedFileContent() {
+  const file = state.file;
+  if (!LAZY || !file || file.deleted || isDirty()) return false;
+  const response = await api("file", { path: file.path });
+  if (state.file !== file || file.deleted || typeof response.text !== "string") return false;
+
+  const path = file.path;
+  const changed = DATA.files[path] !== response.text;
+  DATA.files[path] = response.text;
+  DATA.encodings = DATA.encodings || {};
+  DATA.encodings[path] = { name: response.encoding || "UTF-8", bom: !!response.bom };
+  DATA.lineEndings = DATA.lineEndings || {};
+  DATA.lineEndings[path] = { name: response.line_ending || "LF" };
+  file.encoding = DATA.encodings[path];
+  file.lineEnding = DATA.lineEndings[path];
+  file.textLoaded = true;
+  file.note = null;
+
+  if (edit && edit.path === path && changed) {
+    edit.text = response.text;
+    edit.dirty = false;
+    edit.encoding = { ...file.encoding };
+    edit.lineEnding = { ...file.lineEnding };
+  }
+  if (changed) {
+    const oldEditor = $("editor");
+    const focused = oldEditor && document.activeElement === oldEditor;
+    const editorState = oldEditor ? {
+      top: oldEditor.scrollTop,
+      left: oldEditor.scrollLeft,
+      start: oldEditor.selectionStart,
+      end: oldEditor.selectionEnd,
+      direction: oldEditor.selectionDirection,
+    } : null;
+    const oldContent = $("rendered") || $("content") || $("body");
+    const contentScroll = { top: oldContent.scrollTop, left: oldContent.scrollLeft, id: oldContent.id };
+    renderViewer();
+    const newEditor = $("editor");
+    if (newEditor && editorState) {
+      newEditor.scrollTop = editorState.top;
+      newEditor.scrollLeft = editorState.left;
+      newEditor.setSelectionRange(
+        Math.min(editorState.start, newEditor.value.length),
+        Math.min(editorState.end, newEditor.value.length),
+        editorState.direction,
+      );
+      if (focused) newEditor.focus();
+    } else if (contentScroll.id) {
+      const newContent = $(contentScroll.id);
+      if (newContent) {
+        newContent.scrollTop = contentScroll.top;
+        newContent.scrollLeft = contentScroll.left;
+      }
+    }
+  }
+  return changed;
+}
+
+let indexRefreshPromise = null;
+let indexRefreshAgain = false;
+async function refreshIndexedData() {
+  if (indexRefreshPromise) {
+    indexRefreshAgain = true;
+    return indexRefreshPromise;
+  }
+  indexRefreshPromise = (async () => {
+    do {
+      indexRefreshAgain = false;
+      const previouslyDeleted = !!(state.file && state.file.deleted);
+      if (MULTI_ROOT) await refreshOpenDirectory(DATA.tree, true);
+      else await refreshOpenDirectory(DATA.tree, true);
+      buildIndex();
+
+      if (state.file) {
+        const currentFile = NODE_BY_PATH.get(state.file.path);
+        if (currentFile) {
+          state.file = currentFile;
+          const preserveDraftForConflict = previouslyDeleted && isDirty();
+          currentFile.deleted = preserveDraftForConflict;
+          currentFile.conflict = preserveDraftForConflict;
+        } else {
+          state.file.deleted = true;
+          state.file.conflict = false;
+        }
+      }
+      while (state.dir && state.dir.path && !NODE_BY_PATH.has(state.dir.path)) {
+        state.dir = state.dir.parent || DATA.tree;
+      }
+
+      renderTabs();
+      renderTree();
+      renderSidebar();
+      renderCrumb();
+      renderList();
+      renderViewerHead();
+      renderContentStatus(state.file, state.file
+        ? (edit && edit.path === state.file.path ? edit.text : DATA.files[state.file.path])
+        : undefined);
+      await refreshSelectedFileContent();
+    } while (indexRefreshAgain);
+  })();
+  try {
+    await indexRefreshPromise;
+  } finally {
+    indexRefreshPromise = null;
+  }
+}
+window.__docDeskRefreshIndexedData = () => refreshIndexedData().catch((error) => console.warn("刷新索引目录失败", error));
+
 // ---- 折叠左侧栏 ----
 const sidebar = $("sidebar");
 function setCollapsed(c) {
@@ -1989,20 +2259,20 @@ function dialog(o) {
     const v = input ? input.value.trim() : "";
     const msg = o.validate ? o.validate(v) : null;
     if (msg) { err.textContent = msg; return; }
-    close();
+    close(false);
     o.onOk(v);
   };
   const cancel = document.createElement("button");
-  cancel.type = "button"; cancel.textContent = T("save.ask.cancel"); cancel.onclick = close;
+  cancel.type = "button"; cancel.textContent = T("save.ask.cancel"); cancel.onclick = () => close(true);
   const ok = document.createElement("button");
   ok.type = "button"; ok.textContent = o.okText; ok.className = o.danger ? "danger" : "primary"; ok.onclick = submit;
   row.append(cancel, ok);
   box.appendChild(row);
   ov.appendChild(box);
-  ov.addEventListener("click", (e) => { if (e.target === ov) close(); });
+  ov.addEventListener("click", (e) => { if (e.target === ov) close(true); });
   ov.addEventListener("keydown", (e) => {
     if (e.key === "Enter") { e.preventDefault(); submit(); }
-    else if (e.key === "Escape") close();
+    else if (e.key === "Escape") close(true);
   });
   document.body.appendChild(ov);
   if (input) { input.focus(); input.select(); } else ok.focus();
@@ -2049,7 +2319,7 @@ function rekeyFiles(oldPath, newPath) {
     delete DATA.files[k];
   });
 }
-function dropFiles(base) { Object.keys(DATA.files).filter((k) => under(k, base)).forEach((k) => delete DATA.files[k]); }
+function dropFiles(base, keepPath = null) { Object.keys(DATA.files).filter((k) => under(k, base) && k !== keepPath).forEach((k) => delete DATA.files[k]); }
 function renamePaths(n, newPath) {
   const old = n.path;
   n.path = newPath;
@@ -2151,9 +2421,13 @@ function deleteNode(n) {
       const parent = n.parent;
       const base = n.path;
       removeFromParent(n);
-      dropFiles(base);
+      const openedDeleted = !!(state.file && under(state.file.path, base));
+      dropFiles(base, openedDeleted ? state.file.path : null);
       dropListPaths(base);
-      if (state.file && under(state.file.path, base)) { state.file = null; edit = null; }
+      if (openedDeleted) {
+        state.file.deleted = true;
+        state.file.conflict = false;
+      }
       if (state.dir && under(state.dir.path, base)) state.dir = parent || DATA.tree;
       finishTree();
     },

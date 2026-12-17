@@ -19,7 +19,7 @@ pub const MAX_RECENT_MAX: usize = 1000;
 /// 索引根目录的最多个数
 pub const MAX_ROOTS: usize = 50;
 /// 用户可配置的额外排除目录名最多个数（默认排除项不计入）
-pub const MAX_EXTRA_EXCLUDES: usize = 20;
+pub const MAX_EXTRA_EXCLUDES: usize = 100;
 pub const CONFIG_FILE_NAME: &str = "docdesk.toml";
 pub const OUTPUT_FILE_NAME: &str = "docdesk.html";
 
@@ -195,7 +195,7 @@ pub struct Cli {
     #[arg(long = "ext", value_name = "EXT")]
     pub extensions: Vec<String>,
 
-    /// 额外排除的目录名（最多 20 个，可重复指定）
+    /// 额外排除的目录名（最多 100 个，可重复指定）
     #[arg(long = "exclude")]
     pub exclude: Vec<String>,
 
@@ -255,6 +255,8 @@ struct FileConfig {
     language: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     close_behavior: Option<CloseBehavior>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    check_updates: Option<bool>,
 }
 
 /// 一个索引根目录
@@ -328,6 +330,8 @@ pub struct Config {
     pub lang: Lang,
     /// 主窗口关闭时退出，或隐藏到系统托盘
     pub close_behavior: CloseBehavior,
+    /// 自动检查 GitHub 上是否有新版本
+    pub check_updates: bool,
 }
 
 /// 解析语言设置："auto" 或语言代码；返回 None 表示跟随系统
@@ -378,6 +382,13 @@ pub struct SettingsInput {
     pub language: String,
     /// 主窗口关闭时退出，或隐藏到系统托盘
     pub close_behavior: String,
+    /// 是否自动检查更新
+    #[serde(default = "default_check_updates")]
+    pub check_updates: bool,
+}
+
+fn default_check_updates() -> bool {
+    true
 }
 
 /// 默认目录：可执行文件所在目录。
@@ -518,6 +529,7 @@ pub fn resolve_with(cli: Cli, default_config: Option<PathBuf>) -> Result<Config>
     };
     let lang = lang_setting.unwrap_or_else(i18n::system_lang);
     let close_behavior = file.close_behavior.unwrap_or_default();
+    let check_updates = file.check_updates.unwrap_or(true);
 
 
     // 索引根目录：命令行 --root 优先于配置文件；未设置时为空，UI 模式下启动后由用户选择；命令行模式下必须设置
@@ -577,6 +589,7 @@ pub fn resolve_with(cli: Cli, default_config: Option<PathBuf>) -> Result<Config>
         lang_setting,
         lang,
         close_behavior,
+        check_updates,
         roots,
         output,
         interval: Duration::from_secs(interval_min * 60),
@@ -627,6 +640,7 @@ impl Config {
         let lang_setting = parse_lang_setting(&input.language)?;
         let lang = lang_setting.unwrap_or_else(i18n::system_lang);
         let close_behavior = CloseBehavior::parse(&input.close_behavior, lang)?;
+        let check_updates = input.check_updates;
         if raw.is_empty() {
             bail!("{}", i18n::tr(lang, "err.noRoot"));
         }
@@ -656,6 +670,7 @@ impl Config {
             lang_setting,
             lang,
             close_behavior,
+            check_updates,
             roots,
             output,
             interval: Duration::from_secs(input.interval_minutes * 60),
@@ -699,6 +714,7 @@ impl Config {
             // 始终保存实际使用的语言：未设置时保存的是侦测到的系统语言，之后不再重新侦测
             language: Some(self.lang.code().to_string()),
             close_behavior: Some(self.close_behavior),
+            check_updates: Some(self.check_updates),
         };
         let text = toml::to_string_pretty(&file).context("序列化配置失败")?;
         if let Some(parent) = self.config_path.parent() {
@@ -724,6 +740,7 @@ mod tests {
             lang_setting: None,
             lang: Lang::En,
             close_behavior: CloseBehavior::Exit,
+            check_updates: true,
             output: dir.join(OUTPUT_FILE_NAME),
             interval: Duration::from_secs(60 * 60),
             theme: Theme::Auto,
@@ -749,6 +766,7 @@ mod tests {
             recent_max: 100,
             language: "auto".into(),
             close_behavior: "exit".into(),
+            check_updates: true,
         }
     }
 

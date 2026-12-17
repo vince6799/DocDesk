@@ -2,8 +2,9 @@
 #![cfg_attr(all(not(debug_assertions), target_os = "windows"), windows_subsystem = "windows")]
 
 use std::borrow::Cow;
+use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -11,9 +12,11 @@ use std::time::{Duration, Instant};
 use anyhow::{anyhow, Context, Result};
 use clap::Parser;
 use tao::dpi::LogicalSize;
-use tao::event::{Event, WindowEvent};
+use tao::event::{Event, StartCause, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy, EventLoopWindowTarget};
 use tao::window::{Fullscreen, Window, WindowBuilder};
+use notify::event::{CreateKind, EventKind, RemoveKind};
+use notify::{RecursiveMode, Watcher};
 #[cfg(target_os = "macos")]
 use tao::platform::macos::EventLoopWindowTargetExtMacOS;
 use tray_icon::menu::{Menu, MenuEvent, MenuItem};
@@ -26,6 +29,7 @@ use serde_json::json;
 
 use docdesk::config::{self, Cli, Config, SettingsInput};
 use docdesk::store::{self, Store};
+use docdesk::update::{CheckOutcome, ReleaseInfo};
 use docdesk::{log, render, save, scan};
 
 const SETTINGS_HTML: &str = include_str!("../settings.html");
@@ -57,6 +61,19 @@ fn root_paths(cfg: &Config) -> Vec<String> {
     cfg.roots.iter().map(|r| r.path.to_string_lossy().into_owned()).collect()
 }
 
+fn logical_abs_path(cfg: &Config, logical: &str) -> Option<PathBuf> {
+    let (label, relative) = logical.split_once('/').unwrap_or((logical, ""));
+    let root = cfg.roots.iter().find(|root| root.label == label)?;
+    if relative.is_empty() {
+        return Some(root.path.clone());
+    }
+    let path = std::path::Path::new(relative);
+    if relative.contains('\\') || !path.components().all(|component| matches!(component, std::path::Component::Normal(_))) {
+        return None;
+    }
+    Some(root.path.join(path))
+}
+
 /// 尚未设置根目录时显示的占位页（点击右上角 ⚙ 设置）；__LANG__、__TEXT__ 由 placeholder_html 替换
 const PLACEHOLDER_HTML: &str = r#"<!DOCTYPE html>
 <html lang="__LANG__"><head><meta charset="utf-8"><title>DocDesk</title>
@@ -72,16 +89,17 @@ const ABOUT_HTML: &str = r#"<!doctype html><html lang="__LANG__"><head><meta cha
 <style>
 html,body{height:100%;margin:0}body{display:flex;align-items:center;justify-content:center;text-align:center;
 font:15px/1.7 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;background:#fff;color:#24292f}
-h1{font-size:23px;margin:0 0 4px}.version{color:#57606a;margin:0 0 12px}p{margin:0}
+h1{font-size:23px;margin:0 0 4px}.version{color:#57606a;margin:0 0 12px}p{margin:0}#update-status{margin-top:12px;color:#57606a;font-size:13px}
 @media(prefers-color-scheme:dark){body{background:#0d1117;color:#e6edf3}.version{color:#9198a1}}
-</style></head><body><main><h1>__TITLE__</h1><p class="version">__VERSION__</p><p>__DESCRIPTION__</p></main></body></html>"#;
+</style></head><body><main><h1>__TITLE__</h1><p class="version">__VERSION__</p><p>__DESCRIPTION__</p><p id="update-status">__UPDATE_STATUS__</p></main></body></html>"#;
 
-fn about_html(lang: docdesk::i18n::Lang) -> String {
+fn about_html(lang: docdesk::i18n::Lang, update_status: &str) -> String {
     ABOUT_HTML
         .replace("__LANG__", lang.code())
         .replace("__TITLE__", docdesk::i18n::tr(lang, "about.title"))
         .replace("__VERSION__", APP_TITLE)
         .replace("__DESCRIPTION__", docdesk::i18n::tr(lang, "about.description"))
+        .replace("__UPDATE_STATUS__", update_status)
 }
 
 fn placeholder_html(lang: docdesk::i18n::Lang) -> String {
@@ -130,6 +148,8 @@ const INJECT_JS: &str = r#"
 enum UserEvent {
     /// 索引完成，主窗口加载新的 URL
     Reload(String),
+    /// 文件系统重新扫描完成，通知页面局部刷新而不重载 WebView
+    IndexChanged,
     /// 主窗口页面发出的 app:// 导航请求
     MainNav(String),
     /// 设置窗口页面发出的 app:// 导航请求
@@ -143,6 +163,25 @@ enum UserEvent {
     /// Linux 桌面环境发送的托盘图标激活事件
     #[cfg(target_os = "linux")]
     TrayIcon(TrayIconEvent),
+    UpdateCheckStarted,
+    UpdateCheckCompleted {
+        manual: bool,
+        result: std::result::Result<CheckOutcome, String>,
+    },
+}
+
+#[derive(Clone)]
+enum UpdateView {
+    NotChecked,
+    Checking,
+    Current,
+    Available(String),
+    Failed,
+}
+
+enum WatcherCommand {
+    Config(Config),
+    FilesystemChanged,
 }
 
 struct SettingsWindow {
@@ -172,6 +211,10 @@ struct SaveRequest {
     bom: bool,
     #[serde(default)]
     encoding_only: bool,
+    #[serde(default)]
+    recreate_missing: bool,
+    #[serde(default)]
+    create_missing_parents: bool,
     #[serde(default = "default_save_line_ending")]
     line_ending: String,
 }
@@ -196,6 +239,7 @@ fn save_protocol(
     store: SharedStore,
     active_reads: Arc<AtomicUsize>,
     baseline: Arc<Mutex<FingerprintBaseline>>,
+    self_changes: SelfChangeRegistry,
     startup_started: Instant,
     startup_profile: bool,
 ) -> impl Fn(WebViewId, Request<Vec<u8>>) -> Response<Cow<'static, [u8]>> + Send + Sync + 'static {
@@ -243,10 +287,11 @@ fn save_protocol(
             }
             return response;
         }
+        let self_changes = self_changes.clone();
         let (status, json) = match req.uri().path() {
-            "/op" => handle_op(&shared, &store, req.method().as_str(), req.body()),
+            "/op" => handle_op(&shared, &store, &self_changes, req.method().as_str(), req.body()),
             "/lists" => handle_lists(&shared, &store, req.method().as_str(), req.body()),
-            _ => handle_save(&shared, req.method().as_str(), req.body()),
+            _ => handle_save(&shared, &self_changes, req.method().as_str(), req.body()),
         };
         reply(status, "application/json; charset=utf-8", json.into_bytes())
     }
@@ -393,7 +438,7 @@ fn get_response(shared: &Mutex<Config>, store: &SharedStore, path: &str, query: 
     }
 }
 
-fn handle_save(shared: &Mutex<Config>, method: &str, body: &[u8]) -> (u16, String) {
+fn handle_save(shared: &Mutex<Config>, self_changes: &SelfChangeRegistry, method: &str, body: &[u8]) -> (u16, String) {
     let fail = |msg: String| serde_json::json!({"ok": false, "error": msg}).to_string();
     if method != "POST" {
         return (405, fail("只支持 POST".into()));
@@ -405,29 +450,24 @@ fn handle_save(shared: &Mutex<Config>, method: &str, body: &[u8]) -> (u16, Strin
         Ok(c) => c.clone(),
         Err(_) => return (500, fail("内部错误".into())),
     };
-    let result = if req.encoding_only {
-        save::rewrite_document_encoding(
-            &cfg.roots,
-            &cfg.extensions,
-            &req.path,
-            &req.content,
-            &req.encoding,
-            req.bom,
-            &req.line_ending,
-            cfg.lang,
-        )
-    } else {
-        save::write_document_with_encoding(
-            &cfg.roots,
-            &cfg.extensions,
-            &req.path,
-            &req.content,
-            &req.encoding,
-            req.bom,
-            &req.line_ending,
-            cfg.lang,
-        )
-    };
+    let self_change = self_changes.register(
+        "save",
+        self_file_paths(&cfg, &req.path, req.recreate_missing && req.create_missing_parents),
+    );
+    let result = save::write_document_request(
+        &cfg.roots,
+        &cfg.extensions,
+        &req.path,
+        &req.content,
+        &req.encoding,
+        req.bom,
+        &req.line_ending,
+        cfg.lang,
+        req.encoding_only,
+        req.recreate_missing,
+        req.create_missing_parents,
+    );
+    self_change.finish(result.is_ok());
     match result {
         Ok((p, size)) => {
             log(&format!("已保存: {}", p.display()));
@@ -435,7 +475,21 @@ fn handle_save(shared: &Mutex<Config>, method: &str, body: &[u8]) -> (u16, Strin
         }
         Err(e) => {
             log(&format!("保存失败 {}: {e:#}", req.path));
-            (200, fail(format!("{e:#}")))
+            if let Some(missing) = e.downcast_ref::<save::SourceParentMissing>() {
+                (200, serde_json::json!({
+                    "ok": false,
+                    "code": "source_parent_missing",
+                    "path": missing.path.to_string_lossy(),
+                }).to_string())
+            } else if e.downcast_ref::<save::SourceRootMissing>().is_some() {
+                (200, serde_json::json!({"ok": false, "code": "root_missing"}).to_string())
+            } else if e.downcast_ref::<save::SourceFileMissing>().is_some() {
+                (200, serde_json::json!({"ok": false, "code": "source_deleted"}).to_string())
+            } else if e.downcast_ref::<save::SourceFileAlreadyExists>().is_some() {
+                (200, serde_json::json!({"ok": false, "code": "source_exists"}).to_string())
+            } else {
+                (200, fail(format!("{e:#}")))
+            }
         }
     }
 }
@@ -452,7 +506,91 @@ struct OpRequest {
     dest: String,
 }
 
-fn handle_op(shared: &Mutex<Config>, store: &SharedStore, method: &str, body: &[u8]) -> (u16, String) {
+fn add_self_change_path(paths: &mut Vec<(PathBuf, bool)>, path: PathBuf, recursive: bool) {
+    if !paths.iter().any(|(existing, existing_recursive)| existing == &path && *existing_recursive == recursive) {
+        paths.push((path.clone(), recursive));
+    }
+    if let Some(parent) = path.parent().filter(|parent| *parent != path) {
+        if !paths.iter().any(|(existing, recursive)| existing == parent && !*recursive) {
+            paths.push((parent.to_path_buf(), false));
+        }
+    }
+}
+
+fn self_file_paths(cfg: &Config, logical: &str, include_parent_chain: bool) -> Vec<(PathBuf, bool)> {
+    let mut paths = Vec::new();
+    if let Some(path) = logical_abs_path(cfg, logical) {
+        add_self_change_path(&mut paths, path.clone(), false);
+        if include_parent_chain {
+            let label = logical.split('/').next().unwrap_or_default();
+            if let Some(root) = cfg.roots.iter().find(|root| root.label == label) {
+                let mut parent = path.parent();
+                while let Some(directory) = parent {
+                    if !directory.starts_with(&root.path) {
+                        break;
+                    }
+                    add_self_change_path(&mut paths, directory.to_path_buf(), false);
+                    if directory == root.path {
+                        break;
+                    }
+                    parent = directory.parent();
+                }
+            }
+        }
+    }
+    paths
+}
+
+fn self_op_paths(cfg: &Config, req: &OpRequest) -> Vec<(PathBuf, bool)> {
+    let mut paths = Vec::new();
+    let source = logical_abs_path(cfg, &req.path);
+    match req.op.as_str() {
+        "mkdir" if save::valid_name(&req.name) => {
+            if let Some(parent) = logical_abs_path(cfg, &req.path) {
+                add_self_change_path(&mut paths, parent.join(&req.name), true);
+            }
+        }
+        "mkfile" if save::valid_name(&req.name) => {
+            if let Some(parent) = logical_abs_path(cfg, &req.path) {
+                add_self_change_path(&mut paths, parent.join(&req.name), false);
+            }
+        }
+        "delete" => {
+            if let Some(source) = source {
+                add_self_change_path(&mut paths, source.clone(), source.is_dir());
+            }
+        }
+        "rename" if save::valid_name(&req.name) => {
+            if let Some(source) = source {
+                let recursive = source.is_dir();
+                if let Some(parent) = source.parent() {
+                    add_self_change_path(&mut paths, parent.join(&req.name), recursive);
+                }
+                add_self_change_path(&mut paths, source, recursive);
+            }
+        }
+        "move" => {
+            if let (Some(source), Some(destination)) = (source, logical_abs_path(cfg, &req.dest)) {
+                let recursive = source.is_dir();
+                if let Some(name) = source.file_name() {
+                    add_self_change_path(&mut paths, destination.join(name), recursive);
+                }
+                add_self_change_path(&mut paths, destination, false);
+                add_self_change_path(&mut paths, source, recursive);
+            }
+        }
+        _ => {}
+    }
+    paths
+}
+
+fn handle_op(
+    shared: &Mutex<Config>,
+    store: &SharedStore,
+    self_changes: &SelfChangeRegistry,
+    method: &str,
+    body: &[u8],
+) -> (u16, String) {
     let fail = |msg: String| serde_json::json!({"ok": false, "error": msg}).to_string();
     if method != "POST" {
         return (405, fail("只支持 POST".into()));
@@ -464,6 +602,7 @@ fn handle_op(shared: &Mutex<Config>, store: &SharedStore, method: &str, body: &[
         Ok(c) => c.clone(),
         Err(_) => return (500, fail("内部错误".into())),
     };
+    let self_change = self_changes.register(&req.op, self_op_paths(&cfg, &req));
     let result: anyhow::Result<String> = match req.op.as_str() {
         "mkdir" => save::create_dir(&cfg.roots, &req.path, &req.name),
         "mkfile" => save::create_file(&cfg.roots, &cfg.extensions, &req.path, &req.name),
@@ -472,6 +611,7 @@ fn handle_op(shared: &Mutex<Config>, store: &SharedStore, method: &str, body: &[
         "move" => save::move_into(&cfg.roots, &req.path, &req.dest),
         other => Err(anyhow::anyhow!("未知操作：{other}")),
     };
+    self_change.finish(result.is_ok());
     match result {
         Ok(new_path) => {
             log(&format!("文件操作 {}: {} → {}", req.op, req.path, new_path));
@@ -506,10 +646,18 @@ struct Ui {
     active_reads: Arc<AtomicUsize>,
     /// 后台指纹扫描状态，供左侧状态栏按需读取
     scan_status: Arc<Mutex<FingerprintBaseline>>,
+    /// 忽略由应用自身文件操作产生的文件系统通知
+    self_changes: SelfChangeRegistry,
     /// 内容区全屏窗口（同一时间最多一个）
     fullview: Option<FullviewWindow>,
     /// 把新配置发给后台索引线程
-    tx: mpsc::Sender<Config>,
+    tx: mpsc::Sender<WatcherCommand>,
+    /// 自动更新检查接收配置变化
+    update_tx: mpsc::Sender<Config>,
+    update_cache_path: PathBuf,
+    update_view: UpdateView,
+    update_notice: Option<ReleaseInfo>,
+    update_menu_item: Option<MenuItem>,
     proxy: EventLoopProxy<UserEvent>,
     window: Window,
     webview: WebView,
@@ -550,6 +698,59 @@ fn send_reload(proxy: &EventLoopProxy<UserEvent>) {
     let _ = proxy.send_event(UserEvent::Reload(APP_PAGE_URL.into()));
 }
 
+fn send_index_changed(proxy: &EventLoopProxy<UserEvent>) {
+    let _ = proxy.send_event(UserEvent::IndexChanged);
+}
+
+fn send_update_check(
+    proxy: EventLoopProxy<UserEvent>,
+    cache_path: PathBuf,
+    manual: bool,
+    force: bool,
+) {
+    let _ = proxy.send_event(UserEvent::UpdateCheckStarted);
+    thread::spawn(move || {
+        let result = docdesk::update::check_for_update(env!("CARGO_PKG_VERSION"), &cache_path, force)
+            .map_err(|error| format!("{error:#}"));
+        let _ = proxy.send_event(UserEvent::UpdateCheckCompleted { manual, result });
+    });
+}
+
+fn spawn_update_scheduler(
+    initial_cfg: Config,
+    rx: Receiver<Config>,
+    proxy: EventLoopProxy<UserEvent>,
+    cache_path: PathBuf,
+) {
+    thread::spawn(move || {
+        let mut cfg = initial_cfg;
+        let mut next_check = Instant::now();
+        loop {
+            if cfg.check_updates && Instant::now() >= next_check {
+                send_update_check(proxy.clone(), cache_path.clone(), false, false);
+                next_check = Instant::now() + Duration::from_secs(24 * 60 * 60);
+            }
+
+            let wait = if cfg.check_updates {
+                next_check.saturating_duration_since(Instant::now())
+            } else {
+                Duration::from_secs(24 * 60 * 60)
+            };
+            match rx.recv_timeout(wait) {
+                Ok(new_cfg) => {
+                    let enabling = !cfg.check_updates && new_cfg.check_updates;
+                    cfg = new_cfg;
+                    if enabling {
+                        next_check = Instant::now();
+                    }
+                }
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => break,
+            }
+        }
+    });
+}
+
 #[derive(Default)]
 struct FingerprintBaseline {
     generation: u64,
@@ -558,6 +759,235 @@ struct FingerprintBaseline {
     processed: u64,
     failed: bool,
     retry_after: Option<Instant>,
+}
+
+const FS_QUIET_PERIOD: Duration = Duration::from_millis(800);
+const FS_MAX_BATCH_PERIOD: Duration = Duration::from_secs(5);
+
+#[derive(Clone)]
+struct WatchFilter {
+    roots: Vec<PathBuf>,
+    output: PathBuf,
+    extensions: std::collections::HashSet<String>,
+    exclude: std::collections::HashSet<String>,
+}
+
+impl WatchFilter {
+    fn from_config(cfg: &Config) -> Self {
+        Self {
+            roots: cfg.roots.iter().map(|root| root.path.clone()).collect(),
+            output: cfg.output.clone(),
+            extensions: cfg.extensions.clone(),
+            exclude: cfg.exclude.clone(),
+        }
+    }
+
+    fn update(&mut self, cfg: &Config) {
+        *self = Self::from_config(cfg);
+    }
+
+    fn includes(&self, event: &notify::Event) -> bool {
+        if event.kind.is_access() {
+            return false;
+        }
+        if event.paths.is_empty() {
+            return true;
+        }
+
+        event.paths.iter().any(|path| self.includes_path(path, event.kind))
+    }
+
+    fn includes_path(&self, path: &std::path::Path, kind: EventKind) -> bool {
+        if kind.is_access() {
+            return false;
+        }
+
+        let folder_event = matches!(
+            kind,
+            EventKind::Create(CreateKind::Folder)
+                | EventKind::Remove(RemoveKind::Folder)
+                | EventKind::Remove(RemoveKind::Any)
+        );
+
+        if path == self.output {
+            return false;
+        }
+        let Some(root) = self.roots.iter().find(|root| path.starts_with(root)) else {
+            return false;
+        };
+        if path
+            .strip_prefix(root)
+            .ok()
+            .into_iter()
+            .flat_map(|relative| relative.components())
+            .any(|part| self.exclude.contains(part.as_os_str().to_string_lossy().as_ref()))
+        {
+            return false;
+        }
+
+        if folder_event || path.is_dir() {
+            return true;
+        }
+        if path.is_file() {
+            return path
+                .extension()
+                .map(|extension| extension.to_string_lossy().to_ascii_lowercase())
+                .is_some_and(|extension| self.extensions.contains(&extension));
+        }
+
+        match path.extension() {
+            Some(extension) => self.extensions.contains(&extension.to_string_lossy().to_ascii_lowercase()),
+            None => true,
+        }
+    }
+}
+
+#[derive(Clone, Default)]
+struct SelfChangeRegistry {
+    entries: Arc<Mutex<Vec<SelfChangeEntry>>>,
+    next_id: Arc<AtomicU64>,
+}
+
+struct SelfChangeEntry {
+    id: u64,
+    operation: String,
+    path: PathBuf,
+    recursive: bool,
+    logged: bool,
+    expires_at: Option<Instant>,
+}
+
+struct SelfChangeGuard {
+    registry: SelfChangeRegistry,
+    id: u64,
+    succeeded: bool,
+}
+
+impl SelfChangeRegistry {
+    fn register(&self, operation: &str, paths: Vec<(PathBuf, bool)>) -> SelfChangeGuard {
+        let id = self.next_id.fetch_add(1, Ordering::Relaxed);
+        if let Ok(mut entries) = self.entries.lock() {
+            let now = Instant::now();
+            entries.retain(|entry| entry.expires_at.is_none_or(|expires| expires > now));
+            entries.extend(paths.into_iter().map(|(path, recursive)| SelfChangeEntry {
+                id,
+                operation: operation.to_owned(),
+                path,
+                recursive,
+                logged: false,
+                expires_at: None,
+            }));
+        }
+        SelfChangeGuard { registry: self.clone(), id, succeeded: false }
+    }
+
+    fn matching_operation(&self, path: &std::path::Path) -> Option<(String, bool)> {
+        let Ok(mut entries) = self.entries.lock() else {
+            return None;
+        };
+        let now = Instant::now();
+        entries.retain(|entry| entry.expires_at.is_none_or(|expires| expires > now));
+        let matched = entries.iter().find(|entry| {
+            path == entry.path || (entry.recursive && path.starts_with(&entry.path))
+        })?;
+        let id = matched.id;
+        let operation = matched.operation.clone();
+        let should_log = !entries.iter().any(|entry| entry.id == id && entry.logged);
+        if should_log {
+            for entry in entries.iter_mut().filter(|entry| entry.id == id) {
+                entry.logged = true;
+            }
+        }
+        Some((operation, should_log))
+    }
+}
+
+impl SelfChangeGuard {
+    fn finish(mut self, succeeded: bool) {
+        self.succeeded = succeeded;
+    }
+}
+
+impl Drop for SelfChangeGuard {
+    fn drop(&mut self) {
+        if let Ok(mut entries) = self.registry.entries.lock() {
+            if self.succeeded {
+                // Filesystem notifications may arrive after the write/move syscall returns.
+                let expires_at = Instant::now() + Duration::from_secs(2);
+                for entry in entries.iter_mut().filter(|entry| entry.id == self.id) {
+                    entry.expires_at = Some(expires_at);
+                }
+            } else {
+                // Failed operations should not hide a real external change at the same path.
+                entries.retain(|entry| entry.id != self.id);
+            }
+        }
+    }
+}
+
+fn watch_roots(cfg: &Config) -> Vec<PathBuf> {
+    let mut roots: Vec<PathBuf> = cfg.roots.iter().map(|root| root.path.clone()).collect();
+    roots.sort_by_key(|path| path.components().count());
+    roots.dedup();
+
+    let mut minimal = Vec::new();
+    for root in roots {
+        if !minimal.iter().any(|parent: &PathBuf| root.starts_with(parent)) {
+            minimal.push(root);
+        }
+    }
+    minimal
+}
+
+fn sync_filesystem_watches(
+    watcher: Option<&mut notify::RecommendedWatcher>,
+    watched_roots: &mut Vec<PathBuf>,
+    cfg: &Config,
+) {
+    let Some(watcher) = watcher else {
+        return;
+    };
+    let wanted = watch_roots(cfg);
+    let mut retained = Vec::new();
+    for root in watched_roots.drain(..) {
+        if wanted.contains(&root) {
+            retained.push(root);
+        } else if let Err(error) = watcher.unwatch(&root) {
+            log(&format!("停止监听索引目录失败 {}: {error}", root.display()));
+            retained.push(root);
+        }
+    }
+    *watched_roots = retained;
+
+    for root in wanted {
+        if watched_roots.contains(&root) {
+            continue;
+        }
+        match watcher.watch(&root, RecursiveMode::Recursive) {
+            Ok(()) => {
+                log(&format!("开始监听索引目录变化: {}", root.display()));
+                watched_roots.push(root);
+            }
+            Err(error) => log(&format!("无法监听索引目录 {}: {error}", root.display())),
+        }
+    }
+}
+
+fn update_fs_batch_deadlines(
+    latest_activity: &Arc<Mutex<Option<Instant>>>,
+    observed_activity: &mut Option<Instant>,
+    quiet_deadline: &mut Option<Instant>,
+    max_deadline: &mut Option<Instant>,
+) {
+    let latest = latest_activity.lock().ok().and_then(|activity| *activity);
+    if latest.is_some() && latest != *observed_activity {
+        let event_time = latest.unwrap();
+        if max_deadline.is_none() {
+            *max_deadline = Some(event_time + FS_MAX_BATCH_PERIOD);
+        }
+        *quiet_deadline = Some(event_time + FS_QUIET_PERIOD);
+        *observed_activity = latest;
+    }
 }
 
 fn start_background_fingerprint(
@@ -627,7 +1057,7 @@ fn start_background_fingerprint(
                     }
                 }
                 if changed {
-                    send_reload(&proxy);
+                    send_index_changed(&proxy);
                 }
                 true
             }
@@ -663,10 +1093,12 @@ fn start_background_fingerprint(
     });
 }
 
-/// 后台线程：先异步建立启动指纹基线，再等待配置变更或定时检查。
+/// 后台线程：监听目录变化、合并短时间内的文件活动，并保留周期指纹扫描作为兜底。
 fn spawn_watcher(
     cfg: Config,
-    rx: Receiver<Config>,
+    rx: Receiver<WatcherCommand>,
+    command_tx: mpsc::Sender<WatcherCommand>,
+    self_changes: SelfChangeRegistry,
     proxy: EventLoopProxy<UserEvent>,
     active_reads: Arc<AtomicUsize>,
     baseline: Arc<Mutex<FingerprintBaseline>>,
@@ -677,6 +1109,80 @@ fn spawn_watcher(
         let mut cfg = cfg;
         let mut active_cancel = None;
         let mut generation = 0u64;
+        let filter = Arc::new(Mutex::new(WatchFilter::from_config(&cfg)));
+        let event_filter = filter.clone();
+        let latest_activity = Arc::new(Mutex::new(None::<Instant>));
+        let callback_activity = latest_activity.clone();
+        let event_queued = Arc::new(AtomicBool::new(false));
+        let callback_queued = event_queued.clone();
+        let event_tx = command_tx.clone();
+        let callback_self_changes = self_changes.clone();
+        let mut filesystem_watcher = match notify::recommended_watcher(
+            move |result: notify::Result<notify::Event>| match result {
+                Ok(event) => {
+                    let classified = event_filter.lock().map(|current_filter| {
+                        let mut app_paths = Vec::new();
+                        let mut external_paths = Vec::new();
+                        if event.paths.is_empty() {
+                            if current_filter.includes(&event) {
+                                external_paths.push("<事件没有路径>".to_owned());
+                            }
+                        } else {
+                            for path in &event.paths {
+                                if !current_filter.includes_path(path, event.kind) {
+                                    continue;
+                                }
+                                if let Some((operation, should_log)) = callback_self_changes.matching_operation(path) {
+                                    if should_log {
+                                        app_paths.push((operation, path.display().to_string()));
+                                    }
+                                } else {
+                                    external_paths.push(path.display().to_string());
+                                }
+                            }
+                        }
+                        (app_paths, external_paths)
+                    }).unwrap_or_else(|_| {
+                        (Vec::new(), event.paths.iter().map(|path| path.display().to_string()).collect())
+                    });
+
+                    if !classified.0.is_empty() {
+                        let details = classified.0.iter()
+                            .map(|(operation, path)| format!("{operation}: {path}"))
+                            .collect::<Vec<_>>()
+                            .join(", ");
+                        log(&format!("忽略 DocDesk 自身操作产生的文件系统通知：{details}"));
+                    }
+                    if !classified.1.is_empty() {
+                        if let Ok(mut last_event) = callback_activity.lock() {
+                            *last_event = Some(Instant::now());
+                        }
+                        if !callback_queued.swap(true, Ordering::Relaxed) {
+                            let paths = classified.1.iter().take(5).cloned().collect::<Vec<_>>().join(", ");
+                            let remaining = classified.1.len().saturating_sub(5);
+                            let suffix = if remaining > 0 { format!(" 等另外 {remaining} 项") } else { String::new() };
+                            log(&format!(
+                                "检测到外部文件系统变化：kind={:?}, paths={paths}{suffix}；进入合并扫描队列",
+                                event.kind
+                            ));
+                            if event_tx.send(WatcherCommand::FilesystemChanged).is_err() {
+                                callback_queued.store(false, Ordering::Relaxed);
+                            }
+                        }
+                    }
+                }
+                Err(error) => log(&format!("索引目录变化监听报告错误: {error}")),
+            },
+        ) {
+            Ok(watcher) => Some(watcher),
+            Err(error) => {
+                log(&format!("无法启动索引目录变化监听，将继续使用周期扫描: {error}"));
+                None
+            }
+        };
+        let mut watched_roots = Vec::new();
+        sync_filesystem_watches(filesystem_watcher.as_mut(), &mut watched_roots, &cfg);
+
         if cfg.root_is_set() {
             start_background_fingerprint(
                 cfg.clone(),
@@ -693,22 +1199,97 @@ fn spawn_watcher(
         } else if let Ok(mut state) = baseline.lock() {
             state.value = Some(0);
         }
-        log(&format!("每 {} 分钟检查一次是否需要重新索引", cfg.interval.as_secs() / 60));
+
+        log(&format!("每 {} 分钟执行周期指纹检查，并实时监听索引目录变化", cfg.interval.as_secs() / 60));
+        let mut next_periodic = Instant::now() + cfg.interval;
+        let mut observed_activity = None;
+        let mut quiet_deadline = None;
+        let mut max_deadline = None;
+        let mut fs_refresh_due = false;
+
         loop {
-            let baseline_pending = baseline
+            update_fs_batch_deadlines(
+                &latest_activity,
+                &mut observed_activity,
+                &mut quiet_deadline,
+                &mut max_deadline,
+            );
+            let now = Instant::now();
+            if quiet_deadline
+                .zip(max_deadline)
+                .map(|(quiet, max)| now >= quiet.min(max))
+                .unwrap_or(false)
+            {
+                quiet_deadline = None;
+                max_deadline = None;
+                fs_refresh_due = true;
+            }
+
+            let (value, scanning, failed, retry_after) = baseline
                 .lock()
-                .map(|state| state.value.is_none() || state.scanning || state.failed)
-                .unwrap_or(false);
-            let wait = if baseline_pending { Duration::from_secs(1) } else { cfg.interval };
+                .map(|state| (state.value, state.scanning, state.failed, state.retry_after))
+                .unwrap_or((None, false, false, None));
+
+            if cfg.root_is_set() && !scanning {
+                let retry_ready = retry_after.map(|at| now >= at).unwrap_or(true);
+                let should_retry = (failed && retry_ready) || value.is_none();
+                let scan_for_fs_change = fs_refresh_due;
+                let periodic_scan = now >= next_periodic;
+                if scan_for_fs_change || should_retry || periodic_scan {
+                    let compare_existing = value.is_some();
+                    if scan_for_fs_change {
+                    event_queued.store(false, Ordering::Relaxed);
+                        log("检测到索引目录变化，开始合并后的指纹扫描");
+                    }
+                    start_background_fingerprint(
+                        cfg.clone(),
+                        generation,
+                        baseline.clone(),
+                        active_reads.clone(),
+                        proxy.clone(),
+                        &mut active_cancel,
+                        startup_started,
+                        startup_profile,
+                        false,
+                        compare_existing,
+                    );
+                    fs_refresh_due = false;
+                    next_periodic = now + cfg.interval;
+                }
+            } else if !cfg.root_is_set() && now >= next_periodic {
+                next_periodic = now + cfg.interval;
+            }
+
+            let baseline_pending = scanning || failed || value.is_none();
+            let mut next_wake = next_periodic;
+            if baseline_pending {
+                next_wake = next_wake.min(now + Duration::from_secs(1));
+            }
+            if let Some(deadline) = quiet_deadline.zip(max_deadline).map(|(quiet, max)| quiet.min(max)) {
+                next_wake = next_wake.min(deadline);
+            }
+            let wait = next_wake.saturating_duration_since(Instant::now());
+
             match rx.recv_timeout(wait) {
-                Ok(new_cfg) => {
-                    let indexing_scope_changed = cfg.roots != new_cfg.roots
+                Ok(WatcherCommand::Config(new_cfg)) => {
+                    let roots_changed = cfg.roots != new_cfg.roots;
+                    let indexing_scope_changed = roots_changed
                         || cfg.output != new_cfg.output
                         || cfg.extensions != new_cfg.extensions
                         || cfg.exclude != new_cfg.exclude;
                     cfg = new_cfg;
+                    if let Ok(mut current_filter) = filter.lock() {
+                        current_filter.update(&cfg);
+                    }
+                    if roots_changed {
+                        sync_filesystem_watches(filesystem_watcher.as_mut(), &mut watched_roots, &cfg);
+                    }
+                    next_periodic = Instant::now() + cfg.interval;
                     if indexing_scope_changed {
                         generation = generation.wrapping_add(1);
+                        fs_refresh_due = false;
+                        quiet_deadline = None;
+                        max_deadline = None;
                         log(&format!("索引范围配置已更新，根目录 {} 个，重新计算指纹", cfg.roots.len()));
                         if cfg.root_is_set() {
                             start_background_fingerprint(
@@ -741,40 +1322,16 @@ fn spawn_watcher(
                     }
                     send_reload(&proxy);
                 }
-                Err(RecvTimeoutError::Timeout) => {
-                    if cfg.root_is_set() {
-                        let (value, scanning, failed, retry_after) = baseline
-                            .lock()
-                            .map(|state| (state.value, state.scanning, state.failed, state.retry_after))
-                            .unwrap_or((None, false, false, None));
-                        let retry_ready = retry_after.map(|at| Instant::now() >= at).unwrap_or(true);
-                        // `baseline_pending` means this timeout only polls startup/progress/retry state;
-                        // it must not be mistaken for the configured periodic check interval.
-                        let should_start = if scanning {
-                            false
-                        } else if failed {
-                            retry_ready
-                        } else if value.is_none() {
-                            true
-                        } else {
-                            !baseline_pending
-                        };
-                        if should_start {
-                            start_background_fingerprint(
-                                cfg.clone(),
-                                generation,
-                                baseline.clone(),
-                                active_reads.clone(),
-                                proxy.clone(),
-                                &mut active_cancel,
-                                startup_started,
-                                startup_profile,
-                                false,
-                                value.is_some(),
-                            );
-                        }
-                    }
+                Ok(WatcherCommand::FilesystemChanged) => {
+                    update_fs_batch_deadlines(
+                        &latest_activity,
+                        &mut observed_activity,
+                        &mut quiet_deadline,
+                        &mut max_deadline,
+                    );
+                    next_periodic = Instant::now() + cfg.interval;
                 }
+                Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => break,
             }
         }
@@ -861,6 +1418,11 @@ fn settings_from_url(url: &str) -> Result<SettingsInput> {
             .find(|(k, _)| k == "closeBehavior")
             .map(|(_, v)| v.into_owned())
             .unwrap_or_else(|| "exit".into()),
+        check_updates: parsed
+            .query_pairs()
+            .find(|(k, _)| k == "checkUpdates")
+            .map(|(_, v)| v == "true")
+            .unwrap_or(true),
     })
 }
 
@@ -892,6 +1454,7 @@ impl Ui {
             "logDir": self.cfg.log_dir.to_string_lossy(),
             "language": self.cfg.lang_setting.map(|l| l.code()).unwrap_or("auto"),
             "closeBehavior": self.cfg.close_behavior.as_str(),
+            "checkUpdates": self.cfg.check_updates,
             "lang": self.cfg.lang.code(),
             "i18n": docdesk::i18n::table(self.cfg.lang),
         });
@@ -998,15 +1561,15 @@ impl Ui {
                 if let Ok(mut g) = self.shared_cfg.lock() {
                     *g = new_cfg.clone();
                 }
-                if new_cfg.close_behavior == config::CloseBehavior::Exit {
+                if language_changed && self.tray.is_some() {
                     self.tray = None;
-                } else if language_changed && self.tray.is_some() {
-                    self.tray = None;
+                    self.update_menu_item = None;
                     if let Err(e) = self.ensure_tray() {
                         log(&format!("更新系统托盘失败: {e:#}"));
                     }
                 }
-                let _ = self.tx.send(new_cfg);
+                let _ = self.tx.send(WatcherCommand::Config(new_cfg));
+                let _ = self.update_tx.send(self.cfg.clone());
                 // 保存成功后关闭设置窗口，索引完成后主窗口会自动刷新
                 self.settings = None;
             }
@@ -1045,6 +1608,7 @@ impl Ui {
                         self.store.clone(),
                         self.active_reads.clone(),
                         self.scan_status.clone(),
+                        self.self_changes.clone(),
                         Instant::now(),
                         false,
                     ),
@@ -1077,10 +1641,14 @@ impl Ui {
         let open = MenuItem::with_id("docdesk.open", docdesk::i18n::tr(lang, "tray.open"), true, None);
         let settings = MenuItem::with_id("docdesk.settings", docdesk::i18n::tr(lang, "tray.settings"), true, None);
         let about = MenuItem::with_id("docdesk.about", docdesk::i18n::tr(lang, "tray.about"), true, None);
+        let check_updates = MenuItem::with_id("docdesk.check-updates", docdesk::i18n::tr(lang, "tray.checkUpdates"), true, None);
+        let update_item = MenuItem::with_id("docdesk.update", self.update_menu_text(), self.update_notice.is_some(), None);
         let quit = MenuItem::with_id("docdesk.quit", docdesk::i18n::tr(lang, "tray.quit"), true, None);
         menu.append(&open).context("添加托盘菜单项失败")?;
         menu.append(&settings).context("添加托盘菜单项失败")?;
         menu.append(&about).context("添加托盘菜单项失败")?;
+        menu.append(&check_updates).context("添加托盘菜单项失败")?;
+        menu.append(&update_item).context("添加托盘菜单项失败")?;
         menu.append(&quit).context("添加托盘菜单项失败")?;
 
         let tray = TrayIconBuilder::new()
@@ -1091,8 +1659,94 @@ impl Ui {
             .build()
             .context("创建系统托盘图标失败")?;
         self.tray = Some(tray);
+        self.update_menu_item = Some(update_item);
         log("系统托盘图标已创建");
         Ok(())
+    }
+
+    fn update_menu_text(&self) -> String {
+        match &self.update_notice {
+            Some(release) => docdesk::i18n::trf(self.cfg.lang, "tray.updateAvailable", &[&release.version]),
+            None if matches!(&self.update_view, UpdateView::Current) => docdesk::i18n::tr(self.cfg.lang, "tray.upToDate").into(),
+            None if matches!(&self.update_view, UpdateView::Checking) => docdesk::i18n::tr(self.cfg.lang, "tray.checking").into(),
+            None => docdesk::i18n::tr(self.cfg.lang, "tray.updateUnknown").into(),
+        }
+    }
+
+    fn update_status_text(&self) -> String {
+        match &self.update_view {
+            UpdateView::NotChecked => docdesk::i18n::tr(self.cfg.lang, "about.update.notChecked").into(),
+            UpdateView::Checking => docdesk::i18n::tr(self.cfg.lang, "about.update.checking").into(),
+            UpdateView::Current => docdesk::i18n::tr(self.cfg.lang, "about.update.current").into(),
+            UpdateView::Available(version) => docdesk::i18n::trf(self.cfg.lang, "about.update.available", &[version]),
+            UpdateView::Failed => docdesk::i18n::tr(self.cfg.lang, "about.update.failed").into(),
+        }
+    }
+
+    fn set_update_view(&mut self, view: UpdateView) {
+        self.update_view = view;
+        if let Some(item) = &self.update_menu_item {
+            item.set_text(self.update_menu_text());
+            item.set_enabled(self.update_notice.is_some());
+        }
+        self.refresh_about_update_status();
+    }
+
+    fn refresh_about_update_status(&self) {
+        if let Some(about) = &self.about {
+            let text = serde_json::to_string(&self.update_status_text()).unwrap_or_else(|_| "\"\"".into());
+            if let Err(error) = about._webview.evaluate_script(&format!(
+                "document.getElementById('update-status').textContent = {text};"
+            )) {
+                log(&format!("更新关于页面状态失败: {error}"));
+            }
+        }
+    }
+
+    fn start_manual_update_check(&mut self) {
+        self.set_update_view(UpdateView::Checking);
+        send_update_check(self.proxy.clone(), self.update_cache_path.clone(), true, true);
+    }
+
+    fn refresh_indexed_data(&mut self) {
+        const SCRIPT: &str = "window.__docDeskRefreshIndexedData && window.__docDeskRefreshIndexedData()";
+        if let Err(error) = self.webview.evaluate_script(SCRIPT) {
+            log(&format!("通知主页面刷新索引数据失败: {error}"));
+        }
+        if let Some(fullview) = &self.fullview {
+            if let Err(error) = fullview.webview.evaluate_script(SCRIPT) {
+                log(&format!("通知全屏页面刷新索引数据失败: {error}"));
+            }
+        }
+    }
+
+    fn open_update_release(&self) {
+        if let Some(release) = &self.update_notice {
+            let url = release.url.clone();
+            thread::spawn(move || {
+                if let Err(error) = open::that(&url) {
+                    log(&format!("打开 GitHub Release 页面失败: {error}"));
+                }
+            });
+        }
+    }
+
+    fn handle_update_result(&mut self, manual: bool, result: std::result::Result<CheckOutcome, String>) {
+        match result {
+            Ok(CheckOutcome::Available(release)) => {
+                let version = release.version.clone();
+                self.update_notice = Some(release);
+                self.set_update_view(UpdateView::Available(version));
+            }
+            Ok(CheckOutcome::UpToDate) => {
+                self.update_notice = None;
+                self.set_update_view(UpdateView::Current);
+            }
+            Err(error) => {
+                log(&format!("检查更新失败: {error}"));
+                self.set_update_view(if manual { UpdateView::Failed } else { UpdateView::NotChecked });
+            }
+        }
     }
 
     fn hide_to_tray(&mut self, target: &EventLoopWindowTarget<UserEvent>) {
@@ -1138,13 +1792,14 @@ impl Ui {
             return;
         }
         let lang = self.cfg.lang;
+        let update_status = self.update_status_text();
         let result: Result<AboutWindow> = (|| {
             let window = WindowBuilder::new()
                 .with_title(docdesk::i18n::tr(lang, "about.title"))
                 .with_inner_size(LogicalSize::new(420.0, 220.0))
                 .with_resizable(false)
                 .build(target)?;
-            let webview = WebViewBuilder::new().with_html(&about_html(lang)).build(&window)?;
+            let webview = WebViewBuilder::new().with_html(&about_html(lang, &update_status)).build(&window)?;
             Ok(AboutWindow { window, _webview: webview })
         })();
         match result {
@@ -1164,9 +1819,14 @@ impl Ui {
                     self.open_settings(target);
                 }
                 "docdesk.about" => self.open_about(target),
+                "docdesk.check-updates" => self.start_manual_update_check(),
+                "docdesk.update" => self.open_update_release(),
                 "docdesk.quit" => *control_flow = ControlFlow::Exit,
                 _ => {}
             },
+            UserEvent::UpdateCheckStarted => self.set_update_view(UpdateView::Checking),
+            UserEvent::UpdateCheckCompleted { manual, result } => self.handle_update_result(manual, result),
+            UserEvent::IndexChanged => self.refresh_indexed_data(),
             UserEvent::Reload(url) => {
                 if let Err(e) = self.webview.load_url(&url) {
                     log(&format!("刷新页面失败: {e}"));
@@ -1438,6 +2098,7 @@ fn run() -> Result<()> {
 
     let shared_cfg = Arc::new(Mutex::new(cfg.clone()));
     let active_reads = Arc::new(AtomicUsize::new(0));
+    let self_changes = SelfChangeRegistry::default();
     // 收藏与最近浏览：保存在用户数据目录的 SQLite 数据库中，更新应用不会丢失
     let shared_store: SharedStore = Arc::new(Mutex::new(match store::default_path().and_then(|p| {
         log(&format!("数据库: {}", p.display()));
@@ -1460,6 +2121,7 @@ fn run() -> Result<()> {
                 shared_store.clone(),
                 active_reads.clone(),
                 scan_status.clone(),
+                self_changes.clone(),
                 startup_started,
                 startup_profile,
             ),
@@ -1489,10 +2151,12 @@ fn run() -> Result<()> {
         });
     }
 
-    let (tx, rx) = mpsc::channel::<Config>();
+    let (tx, rx) = mpsc::channel::<WatcherCommand>();
     spawn_watcher(
         cfg.clone(),
         rx,
+        tx.clone(),
+        self_changes.clone(),
         proxy.clone(),
         active_reads.clone(),
         scan_status.clone(),
@@ -1501,13 +2165,23 @@ fn run() -> Result<()> {
     );
     log_startup_profile(startup_profile, startup_started, "初始文件指纹已移至后台");
 
+    let update_cache_path = config::app_data_dir()?.join(docdesk::update::CACHE_FILE_NAME);
+    let (update_tx, update_rx) = mpsc::channel::<Config>();
+    spawn_update_scheduler(cfg.clone(), update_rx, proxy.clone(), update_cache_path.clone());
+
     let mut ui = Ui {
         cfg,
         shared_cfg,
         store: shared_store.clone(),
         active_reads,
         scan_status,
+        self_changes,
         tx,
+        update_tx,
+        update_cache_path,
+        update_view: UpdateView::NotChecked,
+        update_notice: None,
+        update_menu_item: None,
         proxy,
         window,
         webview,
@@ -1521,6 +2195,11 @@ fn run() -> Result<()> {
     event_loop.run(move |event, target, control_flow| {
         *control_flow = ControlFlow::Wait;
         match event {
+            Event::NewEvents(StartCause::Init) => {
+                if let Err(error) = ui.ensure_tray() {
+                    log(&format!("启动时创建系统托盘图标失败: {error:#}"));
+                }
+            }
             Event::WindowEvent {
                 event: WindowEvent::CloseRequested,
                 window_id,

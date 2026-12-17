@@ -4,6 +4,7 @@ pub mod render;
 pub mod save;
 pub mod store;
 pub mod scan;
+pub mod update;
 
 use std::fs;
 use std::io::Write;

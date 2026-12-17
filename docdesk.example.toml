@@ -20,7 +20,7 @@ max-size-kb = 512
 # 索引的文件扩展名（默认 md,htm,html,txt,csv,py,yaml,yml,json）
 # extensions = ["md", "htm", "html", "txt", "csv", "py", "yaml", "yml", "json"]
 
-# 额外排除的目录名，最多 20 个（默认已排除 .git .gitnexus node_modules target 等）
+# 额外排除的目录名，最多 100 个（默认已排除 .git .gitnexus node_modules target 等）
 # exclude = ["dist", "tmp"]
 
 # 日志目录（默认：应用所在目录）。写 "system" 使用系统默认日志目录
@@ -34,3 +34,6 @@ max-size-kb = 512
 
 # 点击主窗口关闭按钮时：exit（退出程序，默认）/ background（隐藏到系统托盘继续运行）
 # close-behavior = "exit"
+
+# 自动检查 GitHub Releases 是否有新版本（默认开启；仅发送版本请求，不上传本地文件或路径）
+# check-updates = true

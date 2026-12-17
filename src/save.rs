@@ -3,6 +3,7 @@
 
 use std::collections::HashSet;
 use std::fs;
+use std::io::Write;
 use std::path::{Component, Path, PathBuf};
 
 use anyhow::{anyhow, bail, Context, Result};
@@ -22,6 +23,81 @@ pub(crate) fn tests_suffix() -> u128 {
 
 /// 允许编辑的扩展名（与页面中可渲染的类型一致）
 const EDITABLE: &[&str] = &["md", "markdown", "htm", "html"];
+
+#[derive(Debug)]
+pub struct SourceFileMissing;
+
+impl std::fmt::Display for SourceFileMissing {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("source file no longer exists")
+    }
+}
+
+impl std::error::Error for SourceFileMissing {}
+
+#[derive(Debug)]
+pub struct SourceParentMissing {
+    pub path: PathBuf,
+}
+
+impl std::fmt::Display for SourceParentMissing {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "parent directory no longer exists: {}", self.path.display())
+    }
+}
+
+impl std::error::Error for SourceParentMissing {}
+
+#[derive(Debug)]
+pub struct SourceRootMissing;
+
+impl std::fmt::Display for SourceRootMissing {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("index root no longer exists")
+    }
+}
+
+impl std::error::Error for SourceRootMissing {}
+
+#[derive(Debug)]
+pub struct SourceFileAlreadyExists;
+
+impl std::fmt::Display for SourceFileAlreadyExists {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("a file already exists at the original path")
+    }
+}
+
+impl std::error::Error for SourceFileAlreadyExists {}
+
+/// UI save request entry point. Re-creation is allowed only after explicit user confirmation.
+pub fn write_document_request(
+    roots: &[RootDir],
+    extensions: &HashSet<String>,
+    logical: &str,
+    content: &str,
+    encoding_name: &str,
+    bom: bool,
+    line_ending: &str,
+    lang: Lang,
+    encoding_only: bool,
+    recreate_missing: bool,
+    create_missing_parents: bool,
+) -> Result<(PathBuf, u64)> {
+    write_document_with_policy(
+        roots,
+        extensions,
+        logical,
+        content,
+        encoding_name,
+        bom,
+        line_ending,
+        lang,
+        encoding_only,
+        recreate_missing,
+        create_missing_parents,
+    )
+}
 
 /// 把 `content` 写入路径键 `logical` 对应的文件，返回实际写入的绝对路径
 pub fn write_document(
@@ -55,6 +131,8 @@ pub fn write_document_with_encoding(
         line_ending,
         lang,
         false,
+        false,
+        false,
     )
 }
 
@@ -79,6 +157,8 @@ pub fn rewrite_document_encoding(
         line_ending,
         lang,
         true,
+        false,
+        false,
     )
 }
 
@@ -92,6 +172,8 @@ fn write_document_with_policy(
     line_ending: &str,
     lang: Lang,
     encoding_only: bool,
+    recreate_missing: bool,
+    create_missing_parents: bool,
 ) -> Result<(PathBuf, u64)> {
     let (label, rel) = logical
         .split_once('/')
@@ -119,21 +201,51 @@ fn write_document_with_policy(
     }
 
     let target = root.path.join(rel_path);
-    if !target.is_file() {
-        bail!("文件不存在：{logical}");
+    let target_missing = match fs::symlink_metadata(&target) {
+        Ok(_) => false,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => true,
+        Err(error) => return Err(error).context("无法检查源文件状态"),
+    };
+    if recreate_missing && !target_missing {
+        return Err(SourceFileAlreadyExists.into());
     }
-    // 规范化后仍必须位于根目录内（防止符号链接跳出根目录）
-    let canon = fs::canonicalize(&target).context("无法解析文件路径")?;
-    let canon_root = fs::canonicalize(&root.path).context("无法解析根目录")?;
-    if !canon.starts_with(&canon_root) {
-        bail!("文件不在索引根目录内");
-    }
-    let original = if encoding_only && !EDITABLE.contains(&ext.as_str()) || line_ending == "Mixed" {
-        Some(fs::read(&canon).context("无法读取源文件")?)
+
+    // 重建文件前逐级检查父目录。缺失目录只有在单独确认后才创建，且不跟随
+    // 目录符号链接，避免路径检查与实际写入落到索引根目录之外。
+    let canon_root = canonical_index_root(&root.path)?;
+    let create_parent_dirs = recreate_missing && create_missing_parents;
+    let relative_parent = rel_path.parent().unwrap_or_else(|| Path::new(""));
+    let mut resolved_parent = None;
+    let canon = if target_missing {
+        match resolve_parent_directories(&canon_root, relative_parent, false) {
+            Ok(parent) => resolved_parent = Some(parent),
+            Err(error)
+                if create_parent_dirs
+                    && error.downcast_ref::<SourceParentMissing>().is_some() => {}
+            Err(error) => return Err(error),
+        }
+        if !recreate_missing {
+            return Err(SourceFileMissing.into());
+        }
+        None
+    } else {
+        if !target.is_file() {
+            bail!("目标路径不是文件：{logical}");
+        }
+        let canon = fs::canonicalize(&target).context("无法解析文件路径")?;
+        if !canon.starts_with(&canon_root) {
+            bail!("文件不在索引根目录内");
+        }
+        Some(canon)
+    };
+    let original = if !target_missing
+        && (encoding_only && !EDITABLE.contains(&ext.as_str()) || line_ending == "Mixed")
+    {
+        Some(fs::read(canon.as_deref().context("无法解析文件路径")?).context("无法读取源文件")?)
     } else {
         None
     };
-    if encoding_only && !EDITABLE.contains(&ext.as_str()) {
+    if encoding_only && !target_missing && !EDITABLE.contains(&ext.as_str()) {
         if !crate::scan::decoded_text_matches_ignoring_line_endings(
             original.as_deref().context("无法读取源文件")?,
             content,
@@ -180,8 +292,98 @@ fn write_document_with_policy(
     }
 
     let size = bytes.len() as u64;
-    fs::write(&canon, bytes).with_context(|| format!("写入失败：{}", canon.display()))?;
+    let canon = match canon {
+        Some(path) => path,
+        None => {
+            let parent = if create_parent_dirs {
+                resolve_parent_directories(&canon_root, relative_parent, true)?
+            } else {
+                resolved_parent.context("无法解析文件父目录")?
+            };
+            parent.join(target.file_name().context("无法解析文件名")?)
+        }
+    };
+    if recreate_missing {
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&canon)
+            .map_err(|error| {
+                if error.kind() == std::io::ErrorKind::AlreadyExists {
+                    anyhow::Error::new(SourceFileAlreadyExists)
+                } else {
+                    anyhow::Error::new(error)
+                }
+            })
+            .with_context(|| format!("无法重新创建文件：{}", canon.display()))?;
+        file.write_all(&bytes).with_context(|| format!("写入失败：{}", canon.display()))?;
+    } else {
+        fs::write(&canon, bytes).with_context(|| format!("写入失败：{}", canon.display()))?;
+    }
     Ok((canon, size))
+}
+
+fn canonical_index_root(root: &Path) -> Result<PathBuf> {
+    let canonical = match fs::canonicalize(root) {
+        Ok(path) => path,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Err(SourceRootMissing.into());
+        }
+        Err(error) => return Err(error).context("无法解析索引根目录"),
+    };
+    if !canonical.is_dir() {
+        bail!("索引根路径不是目录：{}", root.display());
+    }
+    Ok(canonical)
+}
+
+fn resolve_parent_directories(
+    canonical_root: &Path,
+    relative_parent: &Path,
+    create_missing: bool,
+) -> Result<PathBuf> {
+    let mut current = canonical_root.to_path_buf();
+    for component in relative_parent.components() {
+        let Component::Normal(name) = component else {
+            bail!("非法的父目录路径");
+        };
+        current.push(name);
+
+        let metadata = match fs::symlink_metadata(&current) {
+            Ok(metadata) => metadata,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound && create_missing => {
+                match fs::create_dir(&current) {
+                    Ok(()) => fs::symlink_metadata(&current)
+                        .with_context(|| format!("无法检查新建目录：{}", current.display()))?,
+                    Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                        fs::symlink_metadata(&current)
+                            .with_context(|| format!("无法检查目录：{}", current.display()))?
+                    }
+                    Err(error) => return Err(error)
+                        .with_context(|| format!("无法创建目录：{}", current.display())),
+                }
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                return Err(SourceParentMissing { path: current }.into());
+            }
+            Err(error) => return Err(error)
+                .with_context(|| format!("无法检查目录：{}", current.display())),
+        };
+
+        if metadata.file_type().is_symlink() {
+            bail!("重建路径中包含符号链接：{}", current.display());
+        }
+        if !metadata.is_dir() {
+            bail!("父路径中的项目不是目录：{}", current.display());
+        }
+        let canonical = fs::canonicalize(&current)
+            .with_context(|| format!("无法解析父目录：{}", current.display()))?;
+        if !canonical.starts_with(canonical_root) {
+            bail!("父目录不在索引根目录内：{}", current.display());
+        }
+        current = canonical;
+    }
+    Ok(current)
 }
 
 fn convert_line_endings(text: &str, line_ending: &str) -> String {

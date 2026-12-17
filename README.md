@@ -8,12 +8,14 @@
 
 - **Multiple roots:** Index up to 50 folders at once. Each root appears at the top level of the folder tree.
 - **On-demand loading:** Load only the first level at startup, then load each folder as it is opened. A background task gradually preloads deeper levels to keep large libraries responsive.
+- **Live folder monitoring:** Watches indexed folders recursively and refreshes the index after file or folder changes. Nearby changes are grouped to avoid repeated scans.
 - **Preview and source:** Preview or view the source of Markdown, HTML, TXT, CSV, and other supported files. HTML pages open in a sandboxed iframe; press Esc inside the page to leave fullscreen.
 - **Mermaid diagrams:** Render Mermaid diagrams in documents. Common syntax issues are corrected for rendering without changing the source file.
 - **In-place editing:** Edit Markdown and HTML source directly. Press `Ctrl/⌘+S` to save. DocDesk asks before switching files when there are unsaved changes.
 - **File management:** Create folders and files, rename or delete items, and move files or folders by dragging them. New file extensions must be enabled in settings.
 - **File views:** Switch between list and icon views. Sort by name, type, size, creation time, or modification time; folders stay at the top.
 - **Favorites and recent documents:** Stored in the app database and kept when the app is updated.
+- **Update checks:** Enabled by default; checks GitHub Releases at startup and every 24 hours. When a release is available, use the tray menu to open its download page. DocDesk does not download or install updates automatically. The request includes the app version and standard connection metadata, not local files or folder paths.
 - **Fullscreen and maximize:** Maximize the content area to hide the sidebar and toolbar, or open the current document in a separate fullscreen window.
 - **Languages:** Simplified Chinese, Traditional Chinese, English, and Japanese. The first launch follows the system language; unsupported system languages use English.
 - **Themes:** Light, dark, or follow the system setting.
@@ -48,7 +50,7 @@ Build outputs:
 To package the macOS app:
 
 ```bash
-packaging/macos/make-app.sh target/release/docdesk dist 0.1.6
+packaging/macos/make-app.sh target/release/docdesk dist 0.1.7
 # Output: dist/DocDesk.app
 ```
 
@@ -58,7 +60,7 @@ packaging/macos/make-app.sh target/release/docdesk dist 0.1.6
 
 1. On first launch, the Settings window opens. Add one or more folders to index.
 2. Select a folder in the sidebar or a file in the top file list to show its contents.
-3. In Settings, you can change the refresh interval, theme, interface language, per-file content limit, indexed extensions, excluded directory names, log directory, and recent-document limit.
+3. In Settings, you can change the refresh interval, theme, interface language, update checks, per-file content limit, indexed extensions, excluded directory names, log directory, and recent-document limit.
 
 ### Command line
 
@@ -93,7 +95,7 @@ Data is stored outside the app bundle and is kept when the app is updated or rei
 
 - Refresh intervals shorter than 10 minutes are rejected.
 - `docdesk.html` and default exclusions such as `target/` and `.git/` are not indexed.
-- Settings support up to 20 additional excluded directory names, applied at any depth.
+- Settings support up to 100 additional excluded directory names, applied at any depth.
 - The graphical app shows the first directory level immediately, loads deeper folders on demand, and checks file fingerprints in the background.
 - CI is configured to build on Windows and Linux, though the project is primarily tested on macOS.
 

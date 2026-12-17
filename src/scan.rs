@@ -436,8 +436,8 @@ pub fn full_scan(cfg: &Config) -> Result<Snapshot> {
     })
 }
 
-/// 轻量指纹：只看「被索引的文件」的 路径 / 大小 / 修改时间，不读取内容。
-/// 指纹变化即认为需要重新索引。扩展名不匹配的文件变化不会触发重新索引。
+/// 轻量指纹：记录目录路径，以及被索引文件的路径 / 大小 / 修改时间，不读取内容。
+/// 目录路径用于捕获空文件夹的增删；目录修改时间和不支持的文件变化不会触发重新索引。
 pub fn fingerprint(cfg: &Config) -> Result<u64> {
     let cancelled = AtomicBool::new(false);
     let active_reads = AtomicUsize::new(0);
@@ -452,7 +452,7 @@ pub fn fingerprint_cancellable(
     active_reads: &AtomicUsize,
     mut report_progress: impl FnMut(u64),
 ) -> Result<Option<u64>> {
-    let mut entries: Vec<(String, u64, u128)> = Vec::new();
+    let mut entries: Vec<(String, u64, u128, u8)> = Vec::new();
     let mut examined = 0u64;
     for r in &cfg.roots {
         let walker = WalkDir::new(&r.path)
@@ -477,6 +477,11 @@ pub fn fingerprint_cancellable(
                 report_progress(examined);
             }
             let Ok(entry) = entry else { continue };
+            let path = entry.path().to_string_lossy().into_owned();
+            if entry.file_type().is_dir() {
+                entries.push((path, 0, 0, 0));
+                continue;
+            }
             if !entry.file_type().is_file() {
                 continue;
             }
@@ -491,7 +496,7 @@ pub fn fingerprint_cancellable(
                 .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
                 .map(|d| d.as_nanos())
                 .unwrap_or(0);
-            entries.push((entry.path().to_string_lossy().into_owned(), meta.len(), mtime));
+            entries.push((path, meta.len(), mtime, 1));
         }
     }
     if cancelled.load(Ordering::Relaxed) {
@@ -699,6 +704,7 @@ mod lazy_tests {
             lang_setting: None,
             lang: Lang::En,
             close_behavior: CloseBehavior::Exit,
+            check_updates: true,
         };
         (base, cfg)
     }
