@@ -419,7 +419,10 @@ fn handle_lists(
     match result {
         Ok(()) => (200, serde_json::json!({"ok": true}).to_string()),
         Err(e) => {
-            log(&format!("Failed to save favorites/recent {}: {e:#}", req.op));
+            log(&format!(
+                "Failed to save favorites/recent {}: {e:#}",
+                req.op
+            ));
             (200, fail(format!("{e:#}")))
         }
     }
@@ -552,7 +555,11 @@ fn handle_save(
             )
         }
         Err(e) => {
-            log(&format!("Save failed {}: {}", req.path, save::log_message(&e)));
+            log(&format!(
+                "Save failed {}: {}",
+                req.path,
+                save::log_message(&e)
+            ));
             if let Some(missing) = e.downcast_ref::<save::SourceParentMissing>() {
                 (
                     200,
@@ -737,7 +744,12 @@ fn handle_op(
             )
         }
         Err(e) => {
-            log(&format!("File op failed {} {}: {}", req.op, req.path, save::log_message(&e)));
+            log(&format!(
+                "File op failed {} {}: {}",
+                req.op,
+                req.path,
+                save::log_message(&e)
+            ));
             (200, fail(format!("{e:#}")))
         }
     }
@@ -1076,7 +1088,10 @@ fn sync_filesystem_watches(
         if wanted.contains(&root) {
             retained.push(root);
         } else if let Err(error) = watcher.unwatch(&root) {
-            log(&format!("Failed to stop watching root {}: {error}", root.display()));
+            log(&format!(
+                "Failed to stop watching root {}: {error}",
+                root.display()
+            ));
             retained.push(root);
         }
     }
@@ -1892,10 +1907,14 @@ impl Ui {
             None,
         );
         menu.append(&open).context("Failed to add tray menu item")?;
-        menu.append(&settings).context("Failed to add tray menu item")?;
-        menu.append(&about).context("Failed to add tray menu item")?;
-        menu.append(&check_updates).context("Failed to add tray menu item")?;
-        menu.append(&update_item).context("Failed to add tray menu item")?;
+        menu.append(&settings)
+            .context("Failed to add tray menu item")?;
+        menu.append(&about)
+            .context("Failed to add tray menu item")?;
+        menu.append(&check_updates)
+            .context("Failed to add tray menu item")?;
+        menu.append(&update_item)
+            .context("Failed to add tray menu item")?;
         menu.append(&quit).context("Failed to add tray menu item")?;
 
         let tray = TrayIconBuilder::new()
@@ -1977,12 +1996,16 @@ impl Ui {
         const SCRIPT: &str =
             "window.__docDeskRefreshIndexedData && window.__docDeskRefreshIndexedData()";
         if let Err(error) = self.webview.evaluate_script(SCRIPT) {
-            log(&format!("Failed to notify main page to refresh index: {error}"));
+            log(&format!(
+                "Failed to notify main page to refresh index: {error}"
+            ));
         }
         if let Some(fullview) = &self.fullview
             && let Err(error) = fullview.webview.evaluate_script(SCRIPT)
         {
-            log(&format!("Failed to notify fullscreen page to refresh index: {error}"));
+            log(&format!(
+                "Failed to notify fullscreen page to refresh index: {error}"
+            ));
         }
     }
 
@@ -2437,7 +2460,11 @@ fn run() -> Result<()> {
             }
         },
     ));
-    log_startup_profile(startup_profile, startup_started, "favorites database opened");
+    log_startup_profile(
+        startup_profile,
+        startup_started,
+        "favorites database opened",
+    );
     let base = WebViewBuilder::new()
         .with_initialization_script(inject_js(cfg.lang))
         .with_navigation_handler(intercept(proxy.clone(), UserEvent::MainNav))
@@ -2490,7 +2517,11 @@ fn run() -> Result<()> {
         startup_started,
         startup_profile,
     );
-    log_startup_profile(startup_profile, startup_started, "initial fingerprint moved to background");
+    log_startup_profile(
+        startup_profile,
+        startup_started,
+        "initial fingerprint moved to background",
+    );
 
     let update_cache_path = config::app_data_dir()?.join(docdesk::update::CACHE_FILE_NAME);
     let (update_tx, update_rx) = mpsc::channel::<Config>();

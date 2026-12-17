@@ -27,7 +27,8 @@ static LOG_PATH: Mutex<Option<PathBuf>> = Mutex::new(None);
 
 /// 初始化日志文件：在 dir 下创建/追加 docdesk.log。之后的 log() 会同时写入文件。
 pub fn init_log(dir: &Path) -> Result<PathBuf> {
-    fs::create_dir_all(dir).with_context(|| format!("Failed to create log directory: {}", dir.display()))?;
+    fs::create_dir_all(dir)
+        .with_context(|| format!("Failed to create log directory: {}", dir.display()))?;
     let path = dir.join(LOG_FILE_NAME);
     let too_big = fs::metadata(&path)
         .map(|m| m.len() > MAX_LOG_BYTES)

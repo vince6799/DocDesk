@@ -81,8 +81,8 @@ impl Store {
             fs::create_dir_all(dir)
                 .with_context(|| format!("Failed to create data directory: {}", dir.display()))?;
         }
-        let conn =
-            Connection::open(path).with_context(|| format!("Failed to open database: {}", path.display()))?;
+        let conn = Connection::open(path)
+            .with_context(|| format!("Failed to open database: {}", path.display()))?;
         Self::init(conn)
     }
 

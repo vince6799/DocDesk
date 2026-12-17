@@ -74,7 +74,11 @@ pub fn check_for_update(current: &str, cache_path: &Path, force: bool) -> Result
 
     crate::log(&format!(
         "Update check: requesting {RELEASE_API} (current {current}, force {force}, ETag {})",
-        if cache.etag.is_some() { "present" } else { "none" }
+        if cache.etag.is_some() {
+            "present"
+        } else {
+            "none"
+        }
     ));
     let response = match request.call() {
         Ok(response) => response,
@@ -87,7 +91,11 @@ pub fn check_for_update(current: &str, cache_path: &Path, force: bool) -> Result
         Err(ureq::Error::Status(code, response)) => {
             let headers = remote_headers(&response);
             let body = response.into_string().unwrap_or_default();
-            log_failure("remote error status", &format!("HTTP {code}{headers}"), &body);
+            log_failure(
+                "remote error status",
+                &format!("HTTP {code}{headers}"),
+                &body,
+            );
             bail!("Failed to query latest GitHub release: HTTP {code}");
         }
         Err(error) => {
@@ -132,7 +140,8 @@ pub fn check_for_update(current: &str, cache_path: &Path, force: bool) -> Result
             return Err(error).context("Release tag is not a valid SemVer version");
         }
     };
-    let current = Version::parse(current).context("Current app version is not a valid SemVer version")?;
+    let current =
+        Version::parse(current).context("Current app version is not a valid SemVer version")?;
     if !latest.pre.is_empty() {
         bail!("Ignoring pre-release version {}", release.tag_name);
     }
@@ -239,11 +248,16 @@ fn read_cache(path: &Path) -> CheckCache {
 fn save_cache(path: &Path, cache: &CheckCache) {
     let result = (|| -> Result<()> {
         if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent)
-                .with_context(|| format!("Failed to create update cache directory: {}", parent.display()))?;
+            fs::create_dir_all(parent).with_context(|| {
+                format!(
+                    "Failed to create update cache directory: {}",
+                    parent.display()
+                )
+            })?;
         }
         let text = serde_json::to_vec(cache).context("Failed to serialize update cache")?;
-        fs::write(path, text).with_context(|| format!("Failed to write update cache: {}", path.display()))?;
+        fs::write(path, text)
+            .with_context(|| format!("Failed to write update cache: {}", path.display()))?;
         Ok(())
     })();
     if let Err(error) = result {

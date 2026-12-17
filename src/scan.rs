@@ -475,7 +475,8 @@ pub fn full_scan(cfg: &Config) -> Result<Snapshot> {
 pub fn fingerprint(cfg: &Config) -> Result<u64> {
     let cancelled = AtomicBool::new(false);
     let active_reads = AtomicUsize::new(0);
-    fingerprint_cancellable(cfg, &cancelled, &active_reads, |_| {})?.context("Fingerprint scan interrupted unexpectedly")
+    fingerprint_cancellable(cfg, &cancelled, &active_reads, |_| {})?
+        .context("Fingerprint scan interrupted unexpectedly")
 }
 
 /// 计算轻量指纹；取消时返回 `None`，供 GUI 在配置更改时丢弃过期扫描。

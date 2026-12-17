@@ -604,12 +604,7 @@ const STRINGS: &[(&str, [&str; 4])] = &[
     ),
     (
         "op.err.illegalPath",
-        [
-            "非法的路径",
-            "非法的路徑",
-            "Invalid path",
-            "無効なパスです",
-        ],
+        ["非法的路径", "非法的路徑", "Invalid path", "無効なパスです"],
     ),
     (
         "op.err.pathOutsideRoot",
@@ -730,12 +725,7 @@ const STRINGS: &[(&str, [&str; 4])] = &[
     ),
     (
         "op.err.invalidName",
-        [
-            "名称不合法",
-            "名稱不合法",
-            "Invalid name",
-            "名前が無効です",
-        ],
+        ["名称不合法", "名稱不合法", "Invalid name", "名前が無効です"],
     ),
     (
         "op.err.cannotRenameRoot",

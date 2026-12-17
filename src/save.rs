@@ -391,7 +391,12 @@ fn write_document_with_policy(
                 if error.kind() == std::io::ErrorKind::AlreadyExists {
                     anyhow::Error::new(SourceFileAlreadyExists)
                 } else {
-                    wrap_err(lang, "save.err.recreateFile", &canon.display().to_string(), error)
+                    wrap_err(
+                        lang,
+                        "save.err.recreateFile",
+                        &canon.display().to_string(),
+                        error,
+                    )
                 }
             })?;
         file.write_all(&bytes)
@@ -698,8 +703,8 @@ fn resolve(roots: &[RootDir], logical: &str, lang: Lang) -> Result<(RootDir, Pat
         return Err(loc_err(lang, "op.err.illegalPath"));
     }
     let abs = root.path.join(rel_path);
-    let canon_root = fs::canonicalize(&root.path)
-        .map_err(|_| loc_err(lang, "save.err.resolveRoot"))?;
+    let canon_root =
+        fs::canonicalize(&root.path).map_err(|_| loc_err(lang, "save.err.resolveRoot"))?;
     // 已存在的路径必须规范化后仍在根目录内
     if let Ok(canon) = fs::canonicalize(&abs)
         && !canon.starts_with(&canon_root)
@@ -742,8 +747,14 @@ pub fn create_dir(roots: &[RootDir], parent: &str, name: &str, lang: Lang) -> Re
     if fs::symlink_metadata(&target).is_ok() {
         return Err(loc_err(lang, "op.err.alreadyExists"));
     }
-    fs::create_dir(&target)
-        .map_err(|e| wrap_err(lang, "op.err.createDirFailed", &target.display().to_string(), e))?;
+    fs::create_dir(&target).map_err(|e| {
+        wrap_err(
+            lang,
+            "op.err.createDirFailed",
+            &target.display().to_string(),
+            e,
+        )
+    })?;
     Ok(join_logical(parent, name))
 }
 
@@ -781,8 +792,7 @@ pub fn delete(roots: &[RootDir], logical: &str, lang: Lang) -> Result<()> {
     if rel.is_empty() {
         return Err(loc_err(lang, "op.err.cannotDeleteRoot"));
     }
-    let meta = fs::symlink_metadata(&abs)
-        .map_err(|_| loc_err(lang, "op.err.notFound"))?;
+    let meta = fs::symlink_metadata(&abs).map_err(|_| loc_err(lang, "op.err.notFound"))?;
     if meta.file_type().is_symlink() {
         return Err(loc_err(lang, "op.err.cannotDeleteSymlink"));
     }
@@ -811,8 +821,7 @@ pub fn rename(
     if rel.is_empty() {
         return Err(loc_err(lang, "op.err.cannotRenameRoot"));
     }
-    let meta = fs::symlink_metadata(&abs)
-        .map_err(|_| loc_err(lang, "op.err.notFound"))?;
+    let meta = fs::symlink_metadata(&abs).map_err(|_| loc_err(lang, "op.err.notFound"))?;
     if meta.file_type().is_symlink() {
         return Err(loc_err(lang, "op.err.cannotRenameSymlink"));
     }
@@ -842,8 +851,8 @@ pub fn move_into(roots: &[RootDir], src: &str, dest_dir: &str, lang: Lang) -> Re
     if !is_real_dir(&dest_abs) {
         return Err(loc_err(lang, "op.err.destMissing"));
     }
-    let src_meta = fs::symlink_metadata(&src_abs)
-        .map_err(|_| loc_err(lang, "op.err.sourceMissing"))?;
+    let src_meta =
+        fs::symlink_metadata(&src_abs).map_err(|_| loc_err(lang, "op.err.sourceMissing"))?;
     if src_meta.file_type().is_symlink() {
         return Err(loc_err(lang, "op.err.cannotMoveSymlink"));
     }
@@ -895,8 +904,14 @@ mod ops_tests {
     #[test]
     fn create_rename_move_delete() {
         let (base, roots, exts) = setup();
-        assert_eq!(create_dir(&roots, "docs", "new", Lang::En).unwrap(), "docs/new");
-        assert!(create_dir(&roots, "docs", "new", Lang::En).is_err(), "同名目录应失败");
+        assert_eq!(
+            create_dir(&roots, "docs", "new", Lang::En).unwrap(),
+            "docs/new"
+        );
+        assert!(
+            create_dir(&roots, "docs", "new", Lang::En).is_err(),
+            "同名目录应失败"
+        );
         assert_eq!(
             create_file(&roots, &exts, "docs/new", "n.md", Lang::En).unwrap(),
             "docs/new/n.md"

@@ -514,8 +514,10 @@ pub fn migrate_legacy_data() -> Result<bool> {
 
 /// 递归复制目录（包括 SQLite 的 -wal / -shm 文件，保证数据库内容完整）
 fn copy_dir_all(src: &Path, dst: &Path) -> Result<()> {
-    fs::create_dir_all(dst).with_context(|| format!("Failed to create directory: {}", dst.display()))?;
-    for entry in fs::read_dir(src).with_context(|| format!("Failed to read directory: {}", src.display()))?
+    fs::create_dir_all(dst)
+        .with_context(|| format!("Failed to create directory: {}", dst.display()))?;
+    for entry in
+        fs::read_dir(src).with_context(|| format!("Failed to read directory: {}", src.display()))?
     {
         let entry = entry?;
         let from = entry.path();
@@ -825,8 +827,12 @@ impl Config {
         if let Some(parent) = self.config_path.parent() {
             fs::create_dir_all(parent).ok();
         }
-        fs::write(&self.config_path, text)
-            .with_context(|| format!("Failed to write config file: {}", self.config_path.display()))?;
+        fs::write(&self.config_path, text).with_context(|| {
+            format!(
+                "Failed to write config file: {}",
+                self.config_path.display()
+            )
+        })?;
         Ok(())
     }
 }
