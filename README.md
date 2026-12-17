@@ -58,7 +58,7 @@ packaging/macos/make-app.sh target/release/docdesk dist 0.1.2
 
 1. On first launch, the Settings window opens. Add one or more folders to index.
 2. Select a folder in the sidebar or a file in the top file list to show its contents.
-3. In Settings, you can change the refresh interval, theme, interface language, per-file content limit, indexed extensions, log directory, and recent-document limit.
+3. In Settings, you can change the refresh interval, theme, interface language, per-file content limit, indexed extensions, excluded directory names, log directory, and recent-document limit.
 
 ### Command line
 
@@ -93,7 +93,8 @@ Data is stored outside the app bundle and is kept when the app is updated or rei
 
 - Refresh intervals shorter than 10 minutes are rejected.
 - `docdesk.html` and default exclusions such as `target/` and `.git/` are not indexed.
-- The graphical app checks file fingerprints (path, size, and modification time) and refreshes the page when a change is detected.
+- Settings support up to 20 additional excluded directory names, applied at any depth.
+- The graphical app shows the first directory level immediately, loads deeper folders on demand, and checks file fingerprints in the background.
 - CI is configured to build on Windows and Linux, though the project is primarily tested on macOS.
 
 ## Project structure

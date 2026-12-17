@@ -17,10 +17,10 @@ theme = "auto"
 # 单文件嵌入内容上限（KB），超过则只列出不显示内容，默认 512
 max-size-kb = 512
 
-# 索引的文件扩展名（默认 md,htm,html,txt,csv）
-# extensions = ["md", "htm", "html", "txt", "csv"]
+# 索引的文件扩展名（默认 md,htm,html,txt,csv,py,yaml,yml,json）
+# extensions = ["md", "htm", "html", "txt", "csv", "py", "yaml", "yml", "json"]
 
-# 额外排除的目录/文件名（默认已排除 .git .gitnexus node_modules target 等）
+# 额外排除的目录名，最多 20 个（默认已排除 .git .gitnexus node_modules target 等）
 # exclude = ["dist", "tmp"]
 
 # 日志目录（默认：应用所在目录）。写 "system" 使用系统默认日志目录

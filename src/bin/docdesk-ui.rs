@@ -3,9 +3,10 @@
 
 use std::borrow::Cow;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, Context, Result};
 use clap::Parser;
@@ -19,9 +20,10 @@ use serde_json::json;
 
 use docdesk::config::{self, Cli, Config, SettingsInput};
 use docdesk::store::{self, Store};
-use docdesk::{changed, log, render, save, scan};
+use docdesk::{log, render, save, scan};
 
 const SETTINGS_HTML: &str = include_str!("../settings.html");
+const APP_TITLE: &str = concat!("DocDesk v", env!("CARGO_PKG_VERSION"));
 
 /// 页面与 Rust 之间的通信采用「导航拦截」：页面把操作编码成 `app://<动作>?参数`
 /// 并跳转过去，Rust 端的导航回调拦截这些地址并执行对应操作（不依赖 window.ipc）。
@@ -132,6 +134,22 @@ struct FullviewWindow {
 struct SaveRequest {
     path: String,
     content: String,
+    #[serde(default = "default_save_encoding")]
+    encoding: String,
+    #[serde(default)]
+    bom: bool,
+    #[serde(default)]
+    encoding_only: bool,
+    #[serde(default = "default_save_line_ending")]
+    line_ending: String,
+}
+
+fn default_save_encoding() -> String {
+    "UTF-8".into()
+}
+
+fn default_save_line_ending() -> String {
+    "LF".into()
 }
 
 /// 自定义协议 doc-reader://localhost/save：页面用 POST（text/plain，JSON 正文）提交编辑内容
@@ -144,10 +162,54 @@ struct SaveRequest {
 fn save_protocol(
     shared: Arc<Mutex<Config>>,
     store: SharedStore,
+    active_reads: Arc<AtomicUsize>,
+    baseline: Arc<Mutex<FingerprintBaseline>>,
+    startup_started: Instant,
+    startup_profile: bool,
 ) -> impl Fn(WebViewId, Request<Vec<u8>>) -> Response<Cow<'static, [u8]>> + Send + Sync + 'static {
     move |_id, req| {
         if req.method().as_str() == "GET" {
-            return get_response(&shared, &store, req.uri().path(), req.uri().query().unwrap_or(""));
+            let path = req.uri().path();
+            let query = req.uri().query().unwrap_or("");
+            if path == "/profile" {
+                if startup_profile {
+                    let browser_ms = url::form_urlencoded::parse(query.as_bytes())
+                        .find(|(key, _)| key == "first_paint_ms")
+                        .map(|(_, value)| value.into_owned())
+                        .unwrap_or_else(|| "unknown".into());
+                    log(&format!(
+                        "[启动计时] 页面首帧回报: browser={browser_ms} ms, process={:.1} ms",
+                        startup_started.elapsed().as_secs_f64() * 1000.0
+                    ));
+                }
+                return reply(200, "text/plain; charset=utf-8", b"ok".to_vec());
+            }
+            if path == "/scan-status" {
+                let status = baseline.lock().map(|state| {
+                    json!({
+                        "scanning": state.scanning,
+                        "processed": state.processed,
+                        "failed": state.failed,
+                    })
+                }).unwrap_or_else(|_| json!({ "scanning": false, "processed": 0, "failed": true }));
+                return reply(200, "application/json; charset=utf-8", status.to_string().into_bytes());
+            }
+            let _active_read = if matches!(path, "/app" | "/mermaid.js" | "/tree" | "/file") {
+                active_reads.fetch_add(1, Ordering::Relaxed);
+                Some(ActiveReadGuard(active_reads.clone()))
+            } else {
+                None
+            };
+            let request_started = Instant::now();
+            let response = get_response(&shared, &store, path, query);
+            if startup_profile && path == "/app" {
+                log(&format!(
+                    "[启动计时] /app 页面生成: {:.1} ms, process={:.1} ms",
+                    request_started.elapsed().as_secs_f64() * 1000.0,
+                    startup_started.elapsed().as_secs_f64() * 1000.0
+                ));
+            }
+            return response;
         }
         let (status, json) = match req.uri().path() {
             "/op" => handle_op(&shared, &store, req.method().as_str(), req.body()),
@@ -155,6 +217,23 @@ fn save_protocol(
             _ => handle_save(&shared, req.method().as_str(), req.body()),
         };
         reply(status, "application/json; charset=utf-8", json.into_bytes())
+    }
+}
+
+struct ActiveReadGuard(Arc<AtomicUsize>);
+
+impl Drop for ActiveReadGuard {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
+fn log_startup_profile(enabled: bool, started: Instant, stage: &str) {
+    if enabled {
+        log(&format!(
+            "[启动计时] {stage}: {:.1} ms",
+            started.elapsed().as_secs_f64() * 1000.0
+        ));
     }
 }
 
@@ -272,7 +351,7 @@ fn get_response(shared: &Mutex<Config>, store: &SharedStore, path: &str, query: 
         }
         "/file" => {
             let body = match scan::read_content(&cfg, &rel) {
-                Ok(scan::Content::Text(text)) => json!({ "text": text }),
+                Ok(scan::Content::Text { text, encoding, line_ending }) => json!({ "text": text, "encoding": encoding.name, "bom": encoding.bom, "line_ending": line_ending.name }),
                 Ok(scan::Content::Note(note)) => json!({ "note": note }),
                 Err(e) => json!({ "note": format!("{e:#}") }),
             };
@@ -294,10 +373,33 @@ fn handle_save(shared: &Mutex<Config>, method: &str, body: &[u8]) -> (u16, Strin
         Ok(c) => c.clone(),
         Err(_) => return (500, fail("内部错误".into())),
     };
-    match save::write_document(&cfg.roots, &cfg.extensions, &req.path, &req.content) {
-        Ok(p) => {
+    let result = if req.encoding_only {
+        save::rewrite_document_encoding(
+            &cfg.roots,
+            &cfg.extensions,
+            &req.path,
+            &req.content,
+            &req.encoding,
+            req.bom,
+            &req.line_ending,
+            cfg.lang,
+        )
+    } else {
+        save::write_document_with_encoding(
+            &cfg.roots,
+            &cfg.extensions,
+            &req.path,
+            &req.content,
+            &req.encoding,
+            req.bom,
+            &req.line_ending,
+            cfg.lang,
+        )
+    };
+    match result {
+        Ok((p, size)) => {
             log(&format!("已保存: {}", p.display()));
-            (200, serde_json::json!({"ok": true}).to_string())
+            (200, serde_json::json!({"ok": true, "size": size}).to_string())
         }
         Err(e) => {
             log(&format!("保存失败 {}: {e:#}", req.path));
@@ -368,6 +470,10 @@ struct Ui {
     shared_cfg: Arc<Mutex<Config>>,
     /// 收藏与最近浏览数据库
     store: SharedStore,
+    /// GUI 目录/正文读取中的请求数；后台指纹扫描会让这些请求先执行
+    active_reads: Arc<AtomicUsize>,
+    /// 后台指纹扫描状态，供左侧状态栏按需读取
+    scan_status: Arc<Mutex<FingerprintBaseline>>,
     /// 内容区全屏窗口（同一时间最多一个）
     fullview: Option<FullviewWindow>,
     /// 把新配置发给后台索引线程
@@ -388,28 +494,229 @@ fn send_reload(proxy: &EventLoopProxy<UserEvent>) {
     let _ = proxy.send_event(UserEvent::Reload(APP_PAGE_URL.into()));
 }
 
-/// 后台线程：等待配置变更或定时到期。
-/// 收到新配置 → 立即更新指纹并刷新页面；定时到期 → 比较指纹，变化时刷新页面。
-fn spawn_watcher(cfg: Config, mut last_fp: u64, rx: Receiver<Config>, proxy: EventLoopProxy<UserEvent>) {
+#[derive(Default)]
+struct FingerprintBaseline {
+    generation: u64,
+    value: Option<u64>,
+    scanning: bool,
+    processed: u64,
+    failed: bool,
+    retry_after: Option<Instant>,
+}
+
+fn start_background_fingerprint(
+    cfg: Config,
+    generation: u64,
+    baseline: Arc<Mutex<FingerprintBaseline>>,
+    active_reads: Arc<AtomicUsize>,
+    proxy: EventLoopProxy<UserEvent>,
+    active_cancel: &mut Option<Arc<AtomicBool>>,
+    startup_started: Instant,
+    startup_profile: bool,
+    log_startup_completion: bool,
+    compare_existing: bool,
+) {
+    if let Some(previous) = active_cancel.take() {
+        previous.store(true, Ordering::Relaxed);
+    }
+    let cancelled = Arc::new(AtomicBool::new(false));
+    *active_cancel = Some(cancelled.clone());
+    if let Ok(mut state) = baseline.lock() {
+        state.generation = generation;
+        if !compare_existing {
+            state.value = None;
+        }
+        state.scanning = true;
+        state.processed = 0;
+        state.failed = false;
+        state.retry_after = None;
+    }
+
     thread::spawn(move || {
-        let mut cfg = cfg;
-        log(&format!("每 {} 分钟检查一次是否需要重新索引", cfg.interval.as_secs() / 60));
-        loop {
-            match rx.recv_timeout(cfg.interval) {
-                Ok(new_cfg) => {
-                    cfg = new_cfg;
-                    log(&format!("配置已更新，根目录 {} 个", cfg.roots.len()));
-                    match scan::fingerprint(&cfg) {
-                        Ok(fp) => {
-                            last_fp = fp;
-                            send_reload(&proxy);
-                        }
-                        Err(e) => log(&format!("读取目录失败: {e:#}")),
+        let scan_started = Instant::now();
+        let progress_state = baseline.clone();
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            scan::fingerprint_cancellable(&cfg, &cancelled, &active_reads, |processed| {
+                if let Ok(mut state) = progress_state.lock() {
+                    if state.generation == generation {
+                        state.processed = processed;
                     }
                 }
+            })
+        }));
+        let result = match result {
+            Ok(result) => result,
+            Err(_) => {
+                if let Ok(mut state) = baseline.lock() {
+                    if state.generation == generation {
+                        state.scanning = false;
+                        state.failed = true;
+                        state.retry_after = Some(Instant::now() + Duration::from_secs(5));
+                    }
+                }
+                log("后台文件指纹扫描意外中断，将在 5 秒后重试");
+                return;
+            }
+        };
+        let completed = match result {
+            Ok(Some(fingerprint)) => {
+                let mut changed = false;
+                if let Ok(mut state) = baseline.lock() {
+                    if state.generation == generation {
+                        changed = state.value.is_some_and(|previous| previous != fingerprint);
+                        state.value = Some(fingerprint);
+                        state.scanning = false;
+                        state.failed = false;
+                        state.retry_after = None;
+                    }
+                }
+                if changed {
+                    send_reload(&proxy);
+                }
+                true
+            }
+            Ok(None) => {
+                if let Ok(mut state) = baseline.lock() {
+                    if state.generation == generation {
+                        state.scanning = false;
+                        state.failed = true;
+                        state.retry_after = Some(Instant::now() + Duration::from_secs(5));
+                    }
+                }
+                false
+            }
+            Err(error) => {
+                if let Ok(mut state) = baseline.lock() {
+                    if state.generation == generation {
+                        state.scanning = false;
+                        state.failed = true;
+                        state.retry_after = Some(Instant::now() + Duration::from_secs(5));
+                    }
+                }
+                log(&format!("后台读取文件指纹失败: {error:#}"));
+                false
+            }
+        };
+        if completed && startup_profile && log_startup_completion {
+            log(&format!(
+                "[启动计时] 后台文件指纹完成: scan={:.1} ms, process={:.1} ms",
+                scan_started.elapsed().as_secs_f64() * 1000.0,
+                startup_started.elapsed().as_secs_f64() * 1000.0
+            ));
+        }
+    });
+}
+
+/// 后台线程：先异步建立启动指纹基线，再等待配置变更或定时检查。
+fn spawn_watcher(
+    cfg: Config,
+    rx: Receiver<Config>,
+    proxy: EventLoopProxy<UserEvent>,
+    active_reads: Arc<AtomicUsize>,
+    baseline: Arc<Mutex<FingerprintBaseline>>,
+    startup_started: Instant,
+    startup_profile: bool,
+) {
+    thread::spawn(move || {
+        let mut cfg = cfg;
+        let mut active_cancel = None;
+        let mut generation = 0u64;
+        if cfg.root_is_set() {
+            start_background_fingerprint(
+                cfg.clone(),
+                generation,
+                baseline.clone(),
+                active_reads.clone(),
+                proxy.clone(),
+                &mut active_cancel,
+                startup_started,
+                startup_profile,
+                true,
+                false,
+            );
+        } else if let Ok(mut state) = baseline.lock() {
+            state.value = Some(0);
+        }
+        log(&format!("每 {} 分钟检查一次是否需要重新索引", cfg.interval.as_secs() / 60));
+        loop {
+            let baseline_pending = baseline
+                .lock()
+                .map(|state| state.value.is_none() || state.scanning || state.failed)
+                .unwrap_or(false);
+            let wait = if baseline_pending { Duration::from_secs(1) } else { cfg.interval };
+            match rx.recv_timeout(wait) {
+                Ok(new_cfg) => {
+                    let indexing_scope_changed = cfg.roots != new_cfg.roots
+                        || cfg.output != new_cfg.output
+                        || cfg.extensions != new_cfg.extensions
+                        || cfg.exclude != new_cfg.exclude;
+                    cfg = new_cfg;
+                    if indexing_scope_changed {
+                        generation = generation.wrapping_add(1);
+                        log(&format!("索引范围配置已更新，根目录 {} 个，重新计算指纹", cfg.roots.len()));
+                        if cfg.root_is_set() {
+                            start_background_fingerprint(
+                                cfg.clone(),
+                                generation,
+                                baseline.clone(),
+                                active_reads.clone(),
+                                proxy.clone(),
+                                &mut active_cancel,
+                                startup_started,
+                                startup_profile,
+                                false,
+                                false,
+                            );
+                        } else {
+                            if let Some(previous) = active_cancel.take() {
+                                previous.store(true, Ordering::Relaxed);
+                            }
+                            if let Ok(mut state) = baseline.lock() {
+                                state.generation = generation;
+                                state.value = Some(0);
+                                state.scanning = false;
+                                state.processed = 0;
+                                state.failed = false;
+                                state.retry_after = None;
+                            }
+                        }
+                    } else {
+                        log("配置已更新，索引范围未变化，跳过指纹扫描");
+                    }
+                    send_reload(&proxy);
+                }
                 Err(RecvTimeoutError::Timeout) => {
-                    if cfg.root_is_set() && changed(&cfg, &mut last_fp) {
-                        send_reload(&proxy);
+                    if cfg.root_is_set() {
+                        let (value, scanning, failed, retry_after) = baseline
+                            .lock()
+                            .map(|state| (state.value, state.scanning, state.failed, state.retry_after))
+                            .unwrap_or((None, false, false, None));
+                        let retry_ready = retry_after.map(|at| Instant::now() >= at).unwrap_or(true);
+                        // `baseline_pending` means this timeout only polls startup/progress/retry state;
+                        // it must not be mistaken for the configured periodic check interval.
+                        let should_start = if scanning {
+                            false
+                        } else if failed {
+                            retry_ready
+                        } else if value.is_none() {
+                            true
+                        } else {
+                            !baseline_pending
+                        };
+                        if should_start {
+                            start_background_fingerprint(
+                                cfg.clone(),
+                                generation,
+                                baseline.clone(),
+                                active_reads.clone(),
+                                proxy.clone(),
+                                &mut active_cancel,
+                                startup_started,
+                                startup_profile,
+                                false,
+                                value.is_some(),
+                            );
+                        }
                     }
                 }
                 Err(RecvTimeoutError::Disconnected) => break,
@@ -481,6 +788,11 @@ fn settings_from_url(url: &str) -> Result<SettingsInput> {
         max_size_kb,
         recent_max,
         extensions: get("extensions")?,
+        exclude: parsed
+            .query_pairs()
+            .find(|(k, _)| k == "exclude")
+            .map(|(_, v)| v.into_owned())
+            .unwrap_or_default(),
         log_dir: get("logDir")?,
         // 旧表单可能没有该字段，缺省为跟随系统
         language: parsed
@@ -497,14 +809,24 @@ impl Ui {
             s.window.set_focus();
             return;
         }
+        let mut extra_excludes: Vec<String> = self
+            .cfg
+            .exclude
+            .iter()
+            .filter(|entry| !docdesk::config::DEFAULT_EXCLUDE.contains(&entry.as_str()))
+            .cloned()
+            .collect();
+        extra_excludes.sort();
         let init = serde_json::json!({
             "roots": self.cfg.roots.iter().map(|r| r.path.to_string_lossy().into_owned()).collect::<Vec<_>>(),
             "maxRoots": docdesk::config::MAX_ROOTS,
+            "maxExcludes": docdesk::config::MAX_EXTRA_EXCLUDES,
             "intervalMinutes": self.cfg.interval.as_secs() / 60,
             "theme": self.cfg.theme.as_str(),
             "maxSizeKb": self.cfg.max_size / 1024,
             "recentMax": self.cfg.recent_max,
             "extensions": self.cfg.extensions.iter().cloned().collect::<Vec<_>>().join(", "),
+            "exclude": extra_excludes.join("\n"),
             "logDir": self.cfg.log_dir.to_string_lossy(),
             "language": self.cfg.lang_setting.map(|l| l.code()).unwrap_or("auto"),
             "lang": self.cfg.lang.code(),
@@ -564,7 +886,7 @@ impl Ui {
                 }
             }
             "pick-root" => {
-                // 第 index 行的「选择…」：默认定位到该行当前目录；空行时定位到已设置的最后一个目录或 home
+                // 「添加目录」触发系统选择器；index 随回调返回，页面会把选中的路径追加到列表
                 let index: usize = url::Url::parse(url)
                     .ok()
                     .and_then(|u| u.query_pairs().find(|(k, _)| k == "index").and_then(|(_, v)| v.parse().ok()))
@@ -637,14 +959,24 @@ impl Ui {
             let mut url = url::Url::parse(APP_PAGE_URL)?;
             url.query_pairs_mut().append_pair("view", path);
             let window = WindowBuilder::new()
-                .with_title("DocDesk")
+                .with_title(APP_TITLE)
                 .with_fullscreen(Some(Fullscreen::Borderless(None)))
                 .build(target)?;
             let webview = WebViewBuilder::new()
                 .with_url(url.as_str())
                 .with_initialization_script(&inject_js(self.cfg.lang))
                 .with_navigation_handler(intercept(self.proxy.clone(), UserEvent::FullviewNav))
-                .with_custom_protocol("doc-reader".into(), save_protocol(self.shared_cfg.clone(), self.store.clone()))
+                .with_custom_protocol(
+                    "doc-reader".into(),
+                    save_protocol(
+                        self.shared_cfg.clone(),
+                        self.store.clone(),
+                        self.active_reads.clone(),
+                        self.scan_status.clone(),
+                        Instant::now(),
+                        false,
+                    ),
+                )
                 .build(&window)?;
             Ok(FullviewWindow { window, webview })
         })();
@@ -865,7 +1197,7 @@ fn main() {
     if let Err(e) = run() {
         log(&format!("启动失败: {e:#}"));
         rfd::MessageDialog::new()
-            .set_title("DocDesk")
+            .set_title(APP_TITLE)
             .set_description(docdesk::i18n::trf(docdesk::i18n::system_lang(), "dlg.startFail", &[&format!("{e:#}")]))
             .set_level(rfd::MessageLevel::Error)
             .show();
@@ -873,6 +1205,9 @@ fn main() {
 }
 
 fn run() -> Result<()> {
+    let startup_started = Instant::now();
+    // Set DOCDESK_STARTUP_PROFILE=1 to log timings through first page paint.
+    let startup_profile = std::env::var_os("DOCDESK_STARTUP_PROFILE").is_some();
     let cli = Cli::parse();
     // 更名前的数据（Doc Reader 目录）：首次启动新版本时复制到新的数据目录
     match config::migrate_legacy_data() {
@@ -883,6 +1218,7 @@ fn run() -> Result<()> {
     // 设置文件默认位于用户数据目录（不随应用包变化）；--config 仍然优先
     let default_config = config::app_data_dir()?.join(config::CONFIG_FILE_NAME);
     let mut cfg = config::resolve_with(cli, Some(default_config))?;
+    log_startup_profile(startup_profile, startup_started, "配置加载完成");
     // 语言未设置：只在第一次启动时侦测系统语言并写入配置文件，之后直接使用保存的语言
     if cfg.lang_setting.is_none() {
         match config::persist_language(&cfg.config_path, cfg.lang) {
@@ -900,22 +1236,28 @@ fn run() -> Result<()> {
         log(&format!("根目录 [{}]: {}", r.label, r.path.display()));
     }
 
-    // 已设置根目录：只记录指纹，页面由协议按需生成（启动时仅读取每个根目录的第一层）；
+    // 已设置根目录：页面由协议按需生成，初始指纹在后台计算；
     // 未设置：主窗口显示占位页，并自动弹出设置窗口
     let root_set = cfg.root_is_set();
-    let last_fp = if root_set { scan::fingerprint(&cfg)? } else { 0 };
+    let scan_status = Arc::new(Mutex::new(FingerprintBaseline {
+        scanning: root_set,
+        ..FingerprintBaseline::default()
+    }));
     let start_url = APP_PAGE_URL.to_string();
 
     let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
+    log_startup_profile(startup_profile, startup_started, "事件循环创建完成");
     let proxy = event_loop.create_proxy();
 
     let window = WindowBuilder::new()
-        .with_title("DocDesk")
+        .with_title(APP_TITLE)
         .with_inner_size(LogicalSize::new(1280.0, 800.0))
         .with_min_inner_size(LogicalSize::new(1000.0, 600.0))
         .build(&event_loop)?;
+    log_startup_profile(startup_profile, startup_started, "主窗口创建完成");
 
     let shared_cfg = Arc::new(Mutex::new(cfg.clone()));
+    let active_reads = Arc::new(AtomicUsize::new(0));
     // 收藏与最近浏览：保存在用户数据目录的 SQLite 数据库中，更新应用不会丢失
     let shared_store: SharedStore = Arc::new(Mutex::new(match store::default_path().and_then(|p| {
         log(&format!("数据库: {}", p.display()));
@@ -927,16 +1269,28 @@ fn run() -> Result<()> {
             None
         }
     }));
+    log_startup_profile(startup_profile, startup_started, "收藏数据库打开完成");
     let base = WebViewBuilder::new()
         .with_initialization_script(&inject_js(cfg.lang))
         .with_navigation_handler(intercept(proxy.clone(), UserEvent::MainNav))
-        .with_custom_protocol("doc-reader".into(), save_protocol(shared_cfg.clone(), shared_store.clone()));
+        .with_custom_protocol(
+            "doc-reader".into(),
+            save_protocol(
+                shared_cfg.clone(),
+                shared_store.clone(),
+                active_reads.clone(),
+                scan_status.clone(),
+                startup_started,
+                startup_profile,
+            ),
+        );
     let webview = if root_set {
         base.with_url(&start_url)
     } else {
         base.with_html(&placeholder_html(cfg.lang))
     }
     .build(&window)?;
+    log_startup_profile(startup_profile, startup_started, "WebView 创建完成");
 
     if !root_set {
         // 事件循环启动后立即打开设置窗口，让用户选择根目录
@@ -956,12 +1310,23 @@ fn run() -> Result<()> {
     }
 
     let (tx, rx) = mpsc::channel::<Config>();
-    spawn_watcher(cfg.clone(), last_fp, rx, proxy.clone());
+    spawn_watcher(
+        cfg.clone(),
+        rx,
+        proxy.clone(),
+        active_reads.clone(),
+        scan_status.clone(),
+        startup_started,
+        startup_profile,
+    );
+    log_startup_profile(startup_profile, startup_started, "初始文件指纹已移至后台");
 
     let mut ui = Ui {
         cfg,
         shared_cfg,
         store: shared_store.clone(),
+        active_reads,
+        scan_status,
         tx,
         proxy,
         window,

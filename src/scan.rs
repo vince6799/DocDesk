@@ -3,9 +3,12 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
-use std::time::UNIX_EPOCH;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::time::{Duration, UNIX_EPOCH};
 
 use anyhow::{anyhow, ensure, Context, Result};
+use chardetng::EncodingDetector;
+use encoding_rs::{Encoding, UTF_16BE, UTF_16LE};
 use serde::Serialize;
 use walkdir::WalkDir;
 
@@ -13,6 +16,198 @@ use crate::config::{ext_matches, Config};
 
 /// 用于判断二进制文件的前缀长度
 const BINARY_SNIFF_BYTES: usize = 8192;
+
+#[derive(Clone, Copy)]
+enum TextDecodeError {
+    Binary,
+    UnknownEncoding,
+}
+
+#[derive(Serialize, Clone, Debug)]
+pub struct TextEncoding {
+    pub name: &'static str,
+    pub bom: bool,
+}
+
+#[derive(Serialize, Clone, Debug)]
+pub struct LineEnding {
+    pub name: &'static str,
+}
+
+fn detect_line_ending(text: &str) -> LineEnding {
+    let bytes = text.as_bytes();
+    let (mut lf, mut crlf, mut cr) = (0usize, 0usize, 0usize);
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'\r' if bytes.get(i + 1) == Some(&b'\n') => { crlf += 1; i += 2; }
+            b'\r' => { cr += 1; i += 1; }
+            b'\n' => { lf += 1; i += 1; }
+            _ => i += 1,
+        }
+    }
+    let kinds = (lf > 0) as usize + (crlf > 0) as usize + (cr > 0) as usize;
+    let name = if kinds > 1 {
+        "Mixed"
+    } else if crlf > 0 {
+        "CRLF"
+    } else if cr > 0 {
+        "CR"
+    } else {
+        "LF"
+    };
+    LineEnding { name }
+}
+
+pub struct DecodedText {
+    pub text: String,
+    pub encoding: TextEncoding,
+}
+
+/// Decode UTF-8, marked or detectable UTF-16, or a legacy encoding detected from the file bytes.
+fn decode_text(data: &[u8]) -> std::result::Result<DecodedText, TextDecodeError> {
+    if let Some(payload) = data.strip_prefix(&[0xEF, 0xBB, 0xBF]) {
+        let text = String::from_utf8(payload.to_vec()).map_err(|_| TextDecodeError::UnknownEncoding)?;
+        return Ok(DecodedText {
+            text,
+            encoding: TextEncoding { name: encoding_rs::UTF_8.name(), bom: true },
+        });
+    }
+
+    let utf16 = if data.starts_with(&[0xFF, 0xFE]) {
+        Some((UTF_16LE, &data[2..]))
+    } else if data.starts_with(&[0xFE, 0xFF]) {
+        Some((UTF_16BE, &data[2..]))
+    } else {
+        None
+    };
+    if let Some((encoding, payload)) = utf16 {
+        return decode_with_encoding(encoding, payload, true, false);
+    }
+
+    // UTF-16 without a BOM can only be identified confidently when one byte
+    // lane is mostly zero (common for ASCII text). Leave ambiguous files to
+    // the regular detector instead of guessing their encoding.
+    if let Some(encoding) = detect_bomless_utf16(data) {
+        return decode_with_encoding(encoding, data, false, true);
+    }
+
+    if data[..data.len().min(BINARY_SNIFF_BYTES)].contains(&0) {
+        return Err(TextDecodeError::Binary);
+    }
+
+    match std::str::from_utf8(data) {
+        Ok(text) => {
+            return Ok(DecodedText {
+                text: text.strip_prefix('\u{FEFF}').unwrap_or(text).to_owned(),
+                encoding: TextEncoding { name: encoding_rs::UTF_8.name(), bom: false },
+            });
+        }
+        Err(_) => {}
+    }
+
+    let mut detector = EncodingDetector::new();
+    detector.feed(data, true);
+    let detected = detector.guess(None, false);
+    match decode_with_encoding(detected, data, false, true) {
+        Ok(text) => Ok(text),
+        Err(TextDecodeError::Binary) => Err(TextDecodeError::Binary),
+        Err(TextDecodeError::UnknownEncoding) => {
+            // Latin-1 files are frequently labeled Windows-1252 in practice;
+            // this fallback also handles short files with too little signal for detection.
+            decode_with_encoding(encoding_rs::WINDOWS_1252, data, false, true)
+        }
+    }
+}
+
+fn detect_bomless_utf16(data: &[u8]) -> Option<&'static Encoding> {
+    if data.len() < 4 || data.len() % 2 != 0 {
+        return None;
+    }
+    let sample_len = data.len().min(BINARY_SNIFF_BYTES) & !1;
+    let sample = &data[..sample_len];
+    let pairs = sample.len() / 2;
+    let (mut even_zeros, mut odd_zeros) = (0usize, 0usize);
+    for pair in sample.chunks_exact(2) {
+        if pair[0] == 0 {
+            even_zeros += 1;
+        }
+        if pair[1] == 0 {
+            odd_zeros += 1;
+        }
+    }
+    let threshold = (pairs + 3) / 4;
+    let little_endian = odd_zeros >= threshold && odd_zeros > even_zeros.saturating_mul(2);
+    let big_endian = even_zeros >= threshold && even_zeros > odd_zeros.saturating_mul(2);
+    match (little_endian, big_endian) {
+        (true, false) => Some(UTF_16LE),
+        (false, true) => Some(UTF_16BE),
+        _ => None,
+    }
+}
+
+/// Return true only when the regular reader can identify these bytes as the
+/// requested BOM-less UTF-16 encoding. Saving uses this to avoid writing a
+/// file that would become ambiguous or unreadable on the next open.
+pub(crate) fn reliably_decodes_as_bomless_utf16(data: &[u8], expected: &str) -> bool {
+    decode_text(data)
+        .map(|decoded| {
+            !decoded.encoding.bom && decoded.encoding.name.eq_ignore_ascii_case(expected)
+        })
+        .unwrap_or(false)
+}
+
+/// Confirm a byte sequence still decodes to the text already shown in the UI,
+/// allowing the line ending representation to differ.
+pub(crate) fn decoded_text_matches_ignoring_line_endings(data: &[u8], expected: &str) -> bool {
+    decode_text(data)
+        .map(|decoded| normalize_line_endings(&decoded.text) == normalize_line_endings(expected))
+        .unwrap_or(false)
+}
+
+fn normalize_line_endings(text: &str) -> String {
+    let mut result = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '\r' {
+            if chars.peek() == Some(&'\n') {
+                chars.next();
+            }
+            result.push('\n');
+        } else {
+            result.push(ch);
+        }
+    }
+    result
+}
+
+pub(crate) fn decoded_text(data: &[u8]) -> Option<String> {
+    decode_text(data).ok().map(|decoded| decoded.text)
+}
+
+fn decode_with_encoding(
+    encoding: &'static Encoding,
+    data: &[u8],
+    bom: bool,
+    reject_binary: bool,
+) -> std::result::Result<DecodedText, TextDecodeError> {
+    let (decoded, _, had_errors) = encoding.decode(data);
+    if had_errors {
+        return Err(TextDecodeError::UnknownEncoding);
+    }
+    let text = decoded.into_owned();
+    if reject_binary
+        && text
+            .chars()
+            .any(|ch| ch.is_control() && !matches!(ch, '\n' | '\r' | '\t' | '\u{000C}'))
+    {
+        return Err(TextDecodeError::Binary);
+    }
+    Ok(DecodedText {
+        text,
+        encoding: TextEncoding { name: encoding.name(), bom },
+    })
+}
 
 #[derive(Serialize, Clone, Copy, Debug, Default)]
 pub struct Stats {
@@ -67,12 +262,18 @@ pub struct Snapshot {
     pub tree: Node,
     /// 相对路径 -> 文本内容（仅嵌入可显示的文本文件）
     pub files: BTreeMap<String, String>,
+    /// 相对路径 -> 源文件编码
+    pub encodings: BTreeMap<String, TextEncoding>,
+    /// 相对路径 -> 文件换行格式
+    pub line_endings: BTreeMap<String, LineEnding>,
     pub stats: Stats,
 }
 
 struct Scanner<'a> {
     cfg: &'a Config,
     files: BTreeMap<String, String>,
+    encodings: BTreeMap<String, TextEncoding>,
+    line_endings: BTreeMap<String, LineEnding>,
     stats: Stats,
 }
 
@@ -164,21 +365,21 @@ impl Scanner<'_> {
             }
         };
 
-        if data[..data.len().min(BINARY_SNIFF_BYTES)].contains(&0) {
-            self.stats.binary += 1;
-            node.note = Some(crate::i18n::tr(self.cfg.lang, "note.binary").into());
-            return node;
-        }
-
-        match String::from_utf8(data) {
-            Ok(text) => {
+        match decode_text(&data) {
+            Ok(decoded) => {
                 self.stats.text += 1;
-                self.stats.embedded_bytes += text.len() as u64;
-                self.files.insert(rel.to_string(), text);
+                self.stats.embedded_bytes += decoded.text.len() as u64;
+                self.line_endings.insert(rel.to_string(), detect_line_ending(&decoded.text));
+                self.files.insert(rel.to_string(), decoded.text);
+                self.encodings.insert(rel.to_string(), decoded.encoding.clone());
             }
-            Err(_) => {
+            Err(error) => {
                 self.stats.binary += 1;
-                node.note = Some(crate::i18n::tr(self.cfg.lang, "note.nonUtf8").into());
+                let key = match error {
+                    TextDecodeError::Binary => "note.binary",
+                    TextDecodeError::UnknownEncoding => "note.encodingUnknown",
+                };
+                node.note = Some(crate::i18n::tr(self.cfg.lang, key).into());
             }
         }
         node
@@ -190,6 +391,8 @@ pub fn full_scan(cfg: &Config) -> Result<Snapshot> {
     let mut scanner = Scanner {
         cfg,
         files: BTreeMap::new(),
+        encodings: BTreeMap::new(),
+        line_endings: BTreeMap::new(),
         stats: Stats::default(),
     };
     // 每个根目录的路径键以它的唯一标签开头（如 "docs/TVO-10949/x.md"）
@@ -227,6 +430,8 @@ pub fn full_scan(cfg: &Config) -> Result<Snapshot> {
     Ok(Snapshot {
         tree,
         files: scanner.files,
+        encodings: scanner.encodings,
+        line_endings: scanner.line_endings,
         stats: scanner.stats,
     })
 }
@@ -234,7 +439,21 @@ pub fn full_scan(cfg: &Config) -> Result<Snapshot> {
 /// 轻量指纹：只看「被索引的文件」的 路径 / 大小 / 修改时间，不读取内容。
 /// 指纹变化即认为需要重新索引。扩展名不匹配的文件变化不会触发重新索引。
 pub fn fingerprint(cfg: &Config) -> Result<u64> {
+    let cancelled = AtomicBool::new(false);
+    let active_reads = AtomicUsize::new(0);
+    fingerprint_cancellable(cfg, &cancelled, &active_reads, |_| {})?
+        .context("文件指纹扫描意外中断")
+}
+
+/// 计算轻量指纹；取消时返回 `None`，供 GUI 在配置更改时丢弃过期扫描。
+pub fn fingerprint_cancellable(
+    cfg: &Config,
+    cancelled: &AtomicBool,
+    active_reads: &AtomicUsize,
+    mut report_progress: impl FnMut(u64),
+) -> Result<Option<u64>> {
     let mut entries: Vec<(String, u64, u128)> = Vec::new();
+    let mut examined = 0u64;
     for r in &cfg.roots {
         let walker = WalkDir::new(&r.path)
             .follow_links(false)
@@ -244,6 +463,19 @@ pub fn fingerprint(cfg: &Config) -> Result<u64> {
                 !cfg.exclude.contains(name.as_ref()) && e.path() != cfg.output
             });
         for entry in walker {
+            if cancelled.load(Ordering::Relaxed) {
+                return Ok(None);
+            }
+            while active_reads.load(Ordering::Relaxed) > 0 {
+                if cancelled.load(Ordering::Relaxed) {
+                    return Ok(None);
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            examined += 1;
+            if examined % 256 == 0 {
+                report_progress(examined);
+            }
             let Ok(entry) = entry else { continue };
             if !entry.file_type().is_file() {
                 continue;
@@ -262,10 +494,14 @@ pub fn fingerprint(cfg: &Config) -> Result<u64> {
             entries.push((entry.path().to_string_lossy().into_owned(), meta.len(), mtime));
         }
     }
+    if cancelled.load(Ordering::Relaxed) {
+        return Ok(None);
+    }
+    report_progress(examined);
     entries.sort();
     let mut hasher = DefaultHasher::new();
     entries.hash(&mut hasher);
-    Ok(hasher.finish())
+    Ok(Some(hasher.finish()))
 }
 
 /// 供 render 使用的上下文检查（输出目录必须存在）
@@ -361,7 +597,7 @@ pub fn list_children(cfg: &Config, rel: &str) -> Result<Vec<Node>> {
     Ok(out)
 }
 
-/// 启动时的浅层树：每个根目录只展开第一层，其余目录保持 lazy
+/// 启动页面的树骨架：只包含根目录，第一层目录项由页面异步读取
 pub fn shallow_tree(cfg: &Config) -> Node {
     let mut roots: Vec<Node> = cfg
         .roots
@@ -372,8 +608,8 @@ pub fn shallow_tree(cfg: &Config) -> Node {
             kind: "dir",
             size: None,
             note: None,
-            children: list_children(cfg, &r.label).unwrap_or_default(),
-            lazy: false,
+            children: Vec::new(),
+            lazy: true,
             modified: None,
             created: None,
         })
@@ -396,7 +632,7 @@ pub fn shallow_tree(cfg: &Config) -> Node {
 
 /// 单个文件的正文内容（与完整索引的规则一致：扩展名、大小上限、二进制与编码检查）
 pub enum Content {
-    Text(String),
+    Text { text: String, encoding: TextEncoding, line_ending: LineEnding },
     Note(String),
 }
 
@@ -413,12 +649,18 @@ pub fn read_content(cfg: &Config, rel: &str) -> Result<Content> {
         Ok(d) => d,
         Err(e) => return Ok(Content::Note(crate::i18n::trf(cfg.lang, "note.readFail", &[&e.to_string()]))),
     };
-    if data[..data.len().min(BINARY_SNIFF_BYTES)].contains(&0) {
-        return Ok(Content::Note(crate::i18n::tr(cfg.lang, "note.binary").into()));
-    }
-    Ok(match String::from_utf8(data) {
-        Ok(text) => Content::Text(text),
-        Err(_) => Content::Note(crate::i18n::tr(cfg.lang, "note.nonUtf8").into()),
+    Ok(match decode_text(&data) {
+        Ok(decoded) => Content::Text {
+            line_ending: detect_line_ending(&decoded.text),
+            text: decoded.text,
+            encoding: decoded.encoding,
+        },
+        Err(TextDecodeError::Binary) => {
+            Content::Note(crate::i18n::tr(cfg.lang, "note.binary").into())
+        }
+        Err(TextDecodeError::UnknownEncoding) => {
+            Content::Note(crate::i18n::tr(cfg.lang, "note.encodingUnknown").into())
+        }
     })
 }
 
@@ -513,7 +755,7 @@ mod lazy_tests {
     fn read_content_matches_scanner_rules() {
         let (base, cfg) = setup();
         match read_content(&cfg, "docs/a/x.md").unwrap() {
-            Content::Text(t) => assert_eq!(t, "x"),
+            Content::Text { text, .. } => assert_eq!(text, "x"),
             Content::Note(n) => panic!("应读取正文，得到说明: {n}"),
         }
         assert!(read_content(&cfg, "docs/bin.dat").is_err(), "不可索引的扩展名不读取");

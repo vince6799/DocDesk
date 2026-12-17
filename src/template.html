@@ -11,6 +11,8 @@
   --border:#d0d7de; --border-soft:#eef0f2; --header:#f6f8fa; --side:#fbfcfd;
   --hover:#eaeef2; --active:#ddf4ff; --row-hover:#f3f6f9; --link:#0969da;
   --code-bg:#f0f2f4; --pre-bg:#f6f8fa; --line-no:#afb8c1; --btn-hover:#f3f4f6;
+  --syn-keyword:#cf222e; --syn-string:#0a3069; --syn-comment:#6e7781; --syn-number:#0550ae;
+  --syn-builtin:#8250df; --syn-function:#8250df; --syn-class:#953800; --syn-decorator:#8250df; --syn-operator:#cf222e;
   --accent:#0969da; --accent-fg:#ffffff; --scheme:light;
 }
 :root[data-theme="dark"]{
@@ -18,6 +20,8 @@
   --border:#30363d; --border-soft:#21262d; --header:#161b22; --side:#12171e;
   --hover:#1f2630; --active:#15314f; --row-hover:#1a2029; --link:#58a6ff;
   --code-bg:#262c36; --pre-bg:#161b22; --line-no:#484f58; --btn-hover:#262c36;
+  --syn-keyword:#ff7b72; --syn-string:#a5d6ff; --syn-comment:#8b949e; --syn-number:#79c0ff;
+  --syn-builtin:#d2a8ff; --syn-function:#d2a8ff; --syn-class:#ffa657; --syn-decorator:#d2a8ff; --syn-operator:#ff7b72;
   --accent:#1f6feb; --accent-fg:#ffffff; --scheme:dark;
 }
 *{box-sizing:border-box}
@@ -94,7 +98,30 @@ td.dim{color:var(--muted)}
 #viewer-tools{display:flex;gap:4px}
 #viewer-tools.hidden{display:none}
 #body{flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden}
+#content-status{display:flex;flex:0 0 auto;align-items:center;flex-wrap:wrap;gap:3px 18px;padding:5px 12px;border-top:1px solid var(--border-soft);background:var(--header);color:var(--sub);font-size:11px;line-height:1.35;font-variant-numeric:tabular-nums}
+#content-status.hidden{display:none}
+#content-status span{white-space:nowrap}
+#content-status b{margin-right:4px;color:var(--muted);font-weight:500}
+#content-status .status-action{padding:0;border:0;background:transparent;color:var(--sub);font-size:inherit;font-variant:inherit}
+#content-status .status-action:hover{background:transparent;color:var(--accent);text-decoration:underline}
+#content-status .status-action:disabled{color:var(--sub);cursor:default;text-decoration:none;opacity:.8}
+#encoding-menu,#line-ending-menu{position:fixed;z-index:3000;min-width:180px;max-height:60vh;overflow:auto;padding:4px;border:1px solid var(--border);border-radius:8px;background:var(--bg);box-shadow:0 4px 18px rgba(0,0,0,.22)}
+#encoding-menu.hidden,#line-ending-menu.hidden{display:none}
+#encoding-menu button,#line-ending-menu button{display:block;width:100%;padding:5px 9px;border:0;border-radius:4px;text-align:left;font-size:12px}
+#encoding-menu button.on,#line-ending-menu button.on{background:var(--active);color:var(--fg)}
 #content{flex:1;margin:0;overflow:auto;padding:10px 14px;font:12px/1.55 ui-monospace,Menlo,Consolas,monospace;white-space:pre;tab-size:4}
+#content .tok-keyword,#rendered .tok-keyword{color:var(--syn-keyword)}
+#content .tok-string,#rendered .tok-string{color:var(--syn-string)}
+#content .tok-comment,#rendered .tok-comment{color:var(--syn-comment);font-style:italic}
+#content .tok-number,#rendered .tok-number{color:var(--syn-number)}
+#content .tok-builtin,#rendered .tok-builtin{color:var(--syn-builtin)}
+#content .tok-function,#rendered .tok-function{color:var(--syn-function)}
+#content .tok-class,#rendered .tok-class{color:var(--syn-class)}
+#content .tok-decorator,#rendered .tok-decorator{color:var(--syn-decorator)}
+#content .tok-operator,#rendered .tok-operator{color:var(--syn-operator)}
+#content .tok-property,#rendered .tok-property{color:var(--syn-function);font-weight:600}
+#content .tok-constant,#rendered .tok-constant{color:var(--syn-keyword)}
+#content .tok-anchor,#rendered .tok-anchor{color:var(--syn-decorator)}
 .hint{color:var(--muted);padding:24px;font-size:13px}
 .ln{display:inline-block;min-width:3em;margin-right:12px;text-align:right;color:var(--line-no);user-select:none}
 #rendered{flex:1;overflow:auto;padding:20px 28px;font-size:14px;line-height:1.7;color:var(--fg);word-wrap:break-word}
@@ -105,9 +132,14 @@ td.dim{color:var(--muted)}
 #rendered p,#rendered ul,#rendered ol,#rendered blockquote,#rendered pre,#rendered table{margin:0 0 1em}
 #rendered ul,#rendered ol{padding-left:2em}
 #rendered code{font:12px ui-monospace,Menlo,Consolas,monospace;background:var(--code-bg);padding:.15em .4em;border-radius:4px}
+#rendered .code-block{position:relative;margin:1em 0}
+#rendered .code-block>pre{margin:0}
 #rendered pre.mermaid{background:none;text-align:center;overflow:auto;white-space:pre}
-#rendered pre.code{background:var(--pre-bg);padding:12px 14px;border-radius:6px;overflow:auto;white-space:pre}
+#rendered pre.code{background:var(--pre-bg);padding:40px 14px 12px;border-radius:6px;overflow:auto;white-space:pre}
 #rendered pre.code code{background:none;padding:0}
+#rendered .code-copy{position:absolute;top:6px;right:6px;z-index:2;display:flex;align-items:center;justify-content:center;width:26px;height:26px;padding:4px;border:1px solid var(--border);border-radius:5px;background:var(--bg);color:var(--sub);opacity:.8}
+#rendered .code-copy:hover{color:var(--accent);border-color:var(--accent);opacity:1}
+#rendered .code-copy svg{display:block}
 #rendered blockquote{color:var(--sub);border-left:.25em solid var(--border);padding:0 1em;margin-left:0}
 #rendered table{border-collapse:collapse;display:block;overflow:auto}
 #rendered th,#rendered td{border:1px solid var(--border);padding:6px 12px;white-space:normal}
@@ -145,6 +177,10 @@ td.dim{color:var(--muted)}
 #sidebar{display:flex;flex-direction:column}
 #tree{height:auto;flex:1;min-height:0;overflow:auto;padding:6px 0}
 #doclist{flex:1;min-height:0;overflow:auto;width:100%;padding-bottom:6px}
+#scan-status{flex:0 0 auto;overflow:hidden;padding:6px 10px;border-top:1px solid var(--border-soft);color:var(--muted);font-size:11px;line-height:1.35;white-space:nowrap;text-overflow:ellipsis}
+#scan-status.hidden{display:none}
+#scan-status.active{color:var(--sub)}
+#scan-status.error{color:#cf222e}
 #doclist td{white-space:normal}
 #doclist .doc-title{font-size:13px}
 /* 标签栏：目录 / 最近浏览 / 收藏 */
@@ -182,6 +218,7 @@ body.max header,body.max #sidebar,body.max #sidebar-grip,body.max #list-bar,body
     </div>
     <div id="tree"></div>
     <div id="doclist"></div>
+    <div id="scan-status" class="hidden" role="status" aria-live="polite"></div>
   </aside>
   <div id="sidebar-grip" data-i18n-title="sidebar.resize" title="拖动调整目录宽度"></div>
   <section id="right">
@@ -209,12 +246,17 @@ body.max header,body.max #sidebar,body.max #sidebar-grip,body.max #list-bar,body
       </div>
       <button id="fs-exit" type="button" data-i18n="fs.exit">按 Esc 退出全屏 ✕</button>
       <div id="body"><div class="hint" data-i18n="hint.select">在左侧或上方列表中选择一个文件查看内容。</div></div>
+      <div id="content-status" class="hidden" role="status" aria-live="off"></div>
+      <div id="encoding-menu" class="hidden" role="listbox" aria-label="Encoding"></div>
+      <div id="line-ending-menu" class="hidden" role="listbox" aria-label="Line endings"></div>
     </div>
   </section>
 </div>
 
 <script>
 const DATA = /*__DATA__*/null;
+const APP_TITLE = DATA.version ? `DocDesk v${DATA.version}` : "DocDesk";
+document.title = APP_TITLE;
 
 // ---- 主题：config 中的 theme 为 auto（跟随系统）/ light / dark ----
 const THEME = DATA.theme || "auto";
@@ -242,12 +284,259 @@ const RENDERABLE = { md: "md", markdown: "md", html: "html", htm: "html" };
 const I18N = DATA.i18n || {};
 const DATE_LOCALE = DATA.dateLocale || "en-US";
 const T = (k, ...a) => (I18N[k] !== undefined ? I18N[k] : k).replace(/\{(\d+)\}/g, (m, i) => (a[i] !== undefined ? a[i] : m));
+const WORD_SEGMENTER = typeof Intl.Segmenter === "function" ? new Intl.Segmenter(DATA.lang || undefined, { granularity: "word" }) : null;
+const CHAR_SEGMENTER = typeof Intl.Segmenter === "function" ? new Intl.Segmenter(DATA.lang || undefined, { granularity: "grapheme" }) : null;
 document.documentElement.lang = DATA.lang || "en";
 function applyStaticI18n() {
   document.querySelectorAll("[data-i18n]").forEach((e) => { e.textContent = T(e.dataset.i18n); });
   document.querySelectorAll("[data-i18n-title]").forEach((e) => { e.title = T(e.dataset.i18nTitle); });
 }
 applyStaticI18n();
+
+const CONTENT_STATS = new WeakMap();
+function contentStats(file, text) {
+  const cached = CONTENT_STATS.get(file);
+  if (cached && cached.text === text) return cached;
+  const stats = {
+    text,
+    lines: text.split(/\r\n|\n|\r/).length,
+    characters: countCharacters(text),
+    words: countWords(text),
+  };
+  CONTENT_STATS.set(file, stats);
+  return stats;
+}
+function countWords(text) {
+  if (WORD_SEGMENTER) {
+    let count = 0;
+    for (const segment of WORD_SEGMENTER.segment(text)) if (segment.isWordLike) count++;
+    return count;
+  }
+  return (text.match(/[\p{L}\p{N}_]+/gu) || []).length;
+}
+function countCharacters(text) {
+  if (CHAR_SEGMENTER) {
+    let count = 0;
+    for (const _ of CHAR_SEGMENTER.segment(text)) count++;
+    return count;
+  }
+  let count = 0;
+  for (const _ of text) count++;
+  return count;
+}
+function encodingInfo(file) {
+  const info = file.encoding || (DATA.encodings || {})[file.path];
+  if (typeof info === "string") return { name: info, bom: false };
+  return info && typeof info.name === "string" ? info : null;
+}
+function lineEndingInfo(file) {
+  const info = file.lineEnding || (DATA.lineEndings || {})[file.path];
+  if (typeof info === "string") return { name: info };
+  return info && typeof info.name === "string" ? info : null;
+}
+function normalizeLineEndings(text) {
+  return text.replace(/\r\n|\r|\n/g, "\n");
+}
+const COMMON_ENCODINGS = ["UTF-8", "UTF-16LE", "UTF-16BE", "GB18030", "GBK", "Big5", "Shift_JIS", "EUC-JP", "EUC-KR", "windows-1252", "windows-1251", "windows-1250", "KOI8-R", "ISO-8859-2"];
+const BOM_ENCODINGS = new Set(["UTF-8", "UTF-16LE", "UTF-16BE"]);
+let fileWritePending = false;
+function closeEncodingMenu() {
+  $("encoding-menu").classList.add("hidden");
+}
+function closeLineEndingMenu() {
+  $("line-ending-menu").classList.add("hidden");
+}
+function positionStatusMenu(menu, anchor) {
+  const rect = anchor.getBoundingClientRect();
+  const width = menu.offsetWidth;
+  const height = menu.offsetHeight;
+  menu.style.left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8)) + "px";
+  menu.style.top = Math.max(8, rect.top - height - 4) + "px";
+}
+function openEncodingMenu(anchor, file, current) {
+  const menu = $("encoding-menu");
+  if (!menu.classList.contains("hidden")) { closeEncodingMenu(); return; }
+  closeLineEndingMenu();
+  menu.textContent = "";
+  COMMON_ENCODINGS.forEach((name) => {
+    const option = document.createElement("button");
+    option.type = "button";
+    option.setAttribute("role", "option");
+    option.textContent = name;
+    option.classList.toggle("on", name.toLowerCase() === current.name.toLowerCase());
+    option.onclick = () => {
+      closeEncodingMenu();
+      const bom = name === "UTF-16LE" || name === "UTF-16BE"
+        ? true
+        : name === "UTF-8" && BOM_ENCODINGS.has(current.name.toUpperCase()) && current.bom;
+      updateFileEncoding(file, { name, bom: !!bom });
+    };
+    menu.appendChild(option);
+  });
+  menu.classList.remove("hidden");
+  positionStatusMenu(menu, anchor);
+}
+function openLineEndingMenu(anchor, file, current) {
+  const menu = $("line-ending-menu");
+  if (!menu.classList.contains("hidden")) { closeLineEndingMenu(); return; }
+  closeEncodingMenu();
+  menu.textContent = "";
+  ["LF", "CRLF", "CR"].forEach((name) => {
+    const option = document.createElement("button");
+    option.type = "button";
+    option.setAttribute("role", "option");
+    option.textContent = name;
+    option.classList.toggle("on", name === current.name);
+    option.onclick = () => {
+      closeLineEndingMenu();
+      updateFileLineEnding(file, name);
+    };
+    menu.appendChild(option);
+  });
+  menu.classList.remove("hidden");
+  positionStatusMenu(menu, anchor);
+}
+document.addEventListener("click", (e) => {
+  if (!e.target.closest("#encoding-menu") && !e.target.closest(".encoding-button")) closeEncodingMenu();
+  if (!e.target.closest("#line-ending-menu") && !e.target.closest(".line-ending-button")) closeLineEndingMenu();
+});
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") { closeEncodingMenu(); closeLineEndingMenu(); } });
+function renderContentStatus(file, text) {
+  const bar = $("content-status");
+  if (!file) { bar.classList.add("hidden"); bar.textContent = ""; return; }
+  bar.classList.remove("hidden");
+  const hasText = typeof text === "string";
+  const pending = file.loadingText ? "…" : "—";
+  const counts = hasText ? contentStats(file, text) : null;
+  const encoding = encodingInfo(file);
+  const lineEnding = lineEndingInfo(file);
+  const canChangeEncoding = hasText && canEdit();
+  const canChangeLineEnding = hasText && canEdit();
+  const bomApplicable = encoding && BOM_ENCODINGS.has(encoding.name.toUpperCase());
+  const stats = [
+    ["status.size", fmtSize(file.size) || "—"],
+    ["status.lines", counts ? counts.lines : pending],
+    ["status.characters", counts ? counts.characters : pending],
+    ["status.words", counts ? counts.words : pending],
+    ["status.encoding", encoding ? encoding.name : pending, "encoding"],
+    ["status.bom", encoding ? (bomApplicable ? T(encoding.bom ? "status.yes" : "status.no") : T("status.na")) : pending, "bom"],
+    ["status.lineEnding", lineEnding ? (lineEnding.name === "Mixed" ? T("status.mixed") : lineEnding.name) : pending, "lineEnding"],
+  ];
+  bar.replaceChildren(...stats.map(([key, value, action]) => {
+    const item = document.createElement("span");
+    if (action === "encoding" && encoding) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "status-action encoding-button";
+      button.textContent = T(key) + ": " + value + (canChangeEncoding ? " ▾" : "");
+      button.disabled = !canChangeEncoding || fileWritePending;
+      button.onclick = (e) => { e.stopPropagation(); openEncodingMenu(button, file, encoding); };
+      item.appendChild(button);
+    } else if (action === "bom" && encoding) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "status-action";
+      button.textContent = T(key) + ": " + value + (canChangeEncoding && bomApplicable ? " ▾" : "");
+      button.disabled = !canChangeEncoding || !bomApplicable || fileWritePending;
+      button.title = bomApplicable ? "" : T("status.bomUnsupported");
+      button.onclick = () => updateFileEncoding(file, { ...encoding, bom: !encoding.bom });
+      item.appendChild(button);
+    } else if (action === "lineEnding" && lineEnding) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "status-action line-ending-button";
+      button.textContent = T(key) + ": " + value + (canChangeLineEnding ? " ▾" : "");
+      button.disabled = !canChangeLineEnding || fileWritePending;
+      button.onclick = (e) => { e.stopPropagation(); openLineEndingMenu(button, file, lineEnding); };
+      item.appendChild(button);
+    } else {
+      const label = document.createElement("b");
+      label.textContent = T(key) + ":";
+      item.append(label, document.createTextNode(" " + value));
+    }
+    return item;
+  }));
+}
+
+async function writeFileContent(path, content, encoding, lineEnding, encodingOnly = false) {
+  if (fileWritePending) return false;
+  fileWritePending = true;
+  if (state.file && state.file.path === path) {
+    renderContentStatus(state.file, edit && edit.path === path ? edit.text : content);
+  }
+  try {
+    const r = await fetch("doc-reader://localhost/save", {
+      method: "POST",
+      headers: { "Content-Type": "text/plain" },
+      body: JSON.stringify({ path, content, encoding: encoding.name, bom: encoding.bom, line_ending: lineEnding.name, encoding_only: encodingOnly }),
+    });
+    const j = await r.json();
+    if (!j.ok) throw new Error(j.error || "unknown");
+
+    const size = Number.isFinite(j.size) ? j.size : null;
+    const logicalText = normalizeLineEndings(content);
+    DATA.files[path] = logicalText;
+    DATA.encodings = DATA.encodings || {};
+    DATA.encodings[path] = { ...encoding };
+    DATA.lineEndings = DATA.lineEndings || {};
+    DATA.lineEndings[path] = { ...lineEnding };
+    const node = NODE_BY_PATH.get(path);
+    if (node) {
+      if (size !== null) node.size = size;
+      node.encoding = { ...encoding };
+      node.lineEnding = { ...lineEnding };
+    }
+    if (state.file && state.file.path === path) {
+      if (size !== null) state.file.size = size;
+      state.file.encoding = { ...encoding };
+      state.file.lineEnding = { ...lineEnding };
+      const head = $("viewer-head");
+      const headText = [...head.childNodes].find((child) => child.nodeType === 3);
+      if (headText) headText.textContent = path + "    " + fmtSize(state.file.size);
+      renderContentStatus(state.file, edit && edit.path === path ? edit.text : content);
+    }
+    if (edit && edit.path === path) {
+      edit.encoding = { ...encoding };
+      edit.lineEnding = { ...lineEnding };
+      edit.dirty = edit.text !== logicalText;
+    }
+    renderSaveBar();
+    setSaveStatus(T("save.ok"));
+    return true;
+  } catch (e) {
+    setSaveStatus(T("save.fail", String(e && e.message || e)), true);
+    return false;
+  } finally {
+    fileWritePending = false;
+    if (state.file && state.file.path === path) {
+      renderContentStatus(state.file, edit && edit.path === path ? edit.text : DATA.files[path]);
+    }
+  }
+}
+
+async function updateFileEncoding(file, nextEncoding) {
+  if (fileWritePending || !file || !COMMON_ENCODINGS.includes(nextEncoding.name)) return false;
+  const current = encodingInfo(file);
+  const normalized = {
+    name: nextEncoding.name,
+    bom: BOM_ENCODINGS.has(nextEncoding.name.toUpperCase()) && !!nextEncoding.bom,
+  };
+  if (current && current.name.toUpperCase() === normalized.name.toUpperCase() && current.bom === normalized.bom) return true;
+  const content = edit && edit.path === file.path ? edit.text : DATA.files[file.path];
+  if (typeof content !== "string") return false;
+  const lineEnding = lineEndingInfo(file) || { name: "LF" };
+  return writeFileContent(file.path, content, normalized, lineEnding, true);
+}
+
+async function updateFileLineEnding(file, name) {
+  if (fileWritePending || !file || !["LF", "CRLF", "CR"].includes(name)) return false;
+  const current = lineEndingInfo(file);
+  if (current && current.name === name) return true;
+  const content = edit && edit.path === file.path && state.mode === "source" ? edit.text : DATA.files[file.path];
+  if (typeof content !== "string") return false;
+  const encoding = encodingInfo(file) || { name: "UTF-8", bom: false };
+  return writeFileContent(file.path, content, encoding, { name }, true);
+}
 
 // 根目录：路径键的第一段是根目录的标签（label），标签 -> 绝对路径
 const ROOTS = new Map((DATA.roots || []).map((r) => [r.label, r.path]));
@@ -297,6 +586,38 @@ async function copyText(text) {
   ta.remove();
   return ok;
 }
+function attachCodeCopyButtons(root) {
+  root.querySelectorAll("pre.code, pre.mermaid").forEach((pre) => {
+    if (pre.parentElement && pre.parentElement.classList.contains("code-block")) return;
+    const source = pre.querySelector("code")?.textContent ?? pre.textContent ?? "";
+    const wrapper = document.createElement("div");
+    wrapper.className = "code-block";
+    pre.before(wrapper);
+    wrapper.appendChild(pre);
+
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "code-copy";
+    button.title = T("code.copy");
+    button.setAttribute("aria-label", T("code.copy"));
+    button.innerHTML = ICONS.copy;
+    button.onclick = async (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const ok = await copyText(source);
+      button.innerHTML = ok ? ICONS.ok : ICONS.fail;
+      button.title = T(ok ? "code.copied" : "code.copyFail");
+      button.setAttribute("aria-label", button.title);
+      clearTimeout(button.restoreTimer);
+      button.restoreTimer = setTimeout(() => {
+        button.innerHTML = ICONS.copy;
+        button.title = T("code.copy");
+        button.setAttribute("aria-label", button.title);
+      }, 1500);
+    };
+    wrapper.appendChild(button);
+  });
+}
 const MULTI_ROOT = DATA.tree.name === "";   // 多个根目录时顶层为虚拟节点
 // 文件 URL 基准：用于解析 Markdown 中的相对链接/图片，以及 HTML 的 <base>
 const rootUrl = (label) => "file://" + ROOTS.get(label).split("/").map(encodeURIComponent).join("/") + "/";
@@ -319,6 +640,11 @@ const resolveUrl = (u) => {
 function inline(src) {
   const codes = [];
   let s = src.replace(/`([^`]+)`/g, (_, c) => { codes.push(c); return "\u0000" + (codes.length - 1) + "\u0000"; });
+  const rawTags = [];
+  s = s.replace(/<\/?[A-Za-z][^<>]*>/g, (tag) => {
+    rawTags.push(tag);
+    return "\u0001" + (rawTags.length - 1) + "\u0001";
+  });
   s = esc(s);
   s = s.replace(/!\[([^\]]*)\]\((?:&lt;(.+?)&gt;|([^)\s]+))\)/g, (_, alt, a, b) => {
     const u = a ?? b;
@@ -334,7 +660,336 @@ function inline(src) {
        .replace(/~~([^~]+)~~/g, "<del>$1</del>")
        .replace(/(^|[^*\w])\*([^*\s][^*]*)\*(?!\w)/g, "$1<em>$2</em>")
        .replace(/(^|[^_\w])_([^_\s][^_]*)_(?!\w)/g, "$1<em>$2</em>");
-  return s.replace(/\u0000(\d+)\u0000/g, (_, i) => "<code>" + esc(codes[i]) + "</code>");
+  s = s.replace(/\u0000(\d+)\u0000/g, (_, i) => "<code>" + esc(codes[i]) + "</code>");
+  return s.replace(/\u0001(\d+)\u0001/g, (_, i) => rawTags[i]);
+}
+
+const RAW_HTML_TAGS = new Set([
+  "a", "abbr", "article", "aside", "b", "blockquote", "br", "caption", "center", "cite", "code", "col", "colgroup",
+  "dd", "del", "details", "dfn", "div", "dl", "dt", "em", "figcaption", "figure", "footer", "h1", "h2", "h3", "h4", "h5", "h6",
+  "header", "hr", "i", "img", "ins", "kbd", "li", "main", "mark", "nav", "ol", "p", "pre", "q", "s", "samp", "section", "small",
+  "span", "strong", "sub", "summary", "sup", "table", "tbody", "td", "tfoot", "th", "thead", "time", "tr", "u", "ul", "var",
+]);
+const RAW_HTML_BLOCK_TAGS = new Set([
+  "address", "article", "aside", "blockquote", "body", "caption", "center", "colgroup", "dd", "details", "dialog", "dir", "div", "dl",
+  "fieldset", "figcaption", "figure", "footer", "form", "h1", "h2", "h3", "h4", "h5", "h6", "head", "header", "hr", "html", "iframe",
+  "legend", "li", "main", "menu", "nav", "noframes", "ol", "p", "pre", "script", "section", "style", "summary", "table", "tbody", "td",
+  "tfoot", "th", "thead", "tr", "ul",
+]);
+const VOID_HTML_TAGS = new Set(["br", "col", "hr", "img"]);
+const DROP_HTML_CONTENT_TAGS = new Set(["iframe", "object", "embed", "script", "style", "svg", "math", "template"]);
+
+function sanitizeMarkdownUrl(raw, attribute) {
+  const value = raw.trim();
+  if (!value) return null;
+  if (attribute === "href" && value.startsWith("#")) return value;
+  try {
+    const url = new URL(value, MD_BASE);
+    const allowed = attribute === "href"
+      ? ["http:", "https:", "file:", "mailto:", "tel:"]
+      : ["http:", "https:", "file:"];
+    return allowed.includes(url.protocol) ? url.href : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+function sanitizeMarkdownHtml(html) {
+  const template = document.createElement("template");
+  template.innerHTML = html;
+  const clean = (parent) => {
+    for (const node of [...parent.childNodes]) {
+      if (node.nodeType === 8) { node.remove(); continue; }
+      if (node.nodeType !== 1) continue;
+      const tag = node.tagName.toLowerCase();
+      if (!RAW_HTML_TAGS.has(tag)) {
+        if (DROP_HTML_CONTENT_TAGS.has(tag)) node.remove();
+        else {
+          clean(node);
+          node.replaceWith(...node.childNodes);
+        }
+        continue;
+      }
+      for (const attr of [...node.attributes]) {
+        const name = attr.name.toLowerCase();
+        const value = attr.value.trim();
+        if (name === "href" || name === "src") {
+          const safeUrl = (name === "href" && tag === "a") || (name === "src" && tag === "img")
+            ? sanitizeMarkdownUrl(value, name)
+            : null;
+          if (safeUrl === null) node.removeAttribute(attr.name);
+          else node.setAttribute(name, safeUrl);
+        } else if (name === "align" && ["left", "center", "right", "justify"].includes(value.toLowerCase())) {
+          node.setAttribute(name, value.toLowerCase());
+          node.style.textAlign = value.toLowerCase();
+        } else if (name === "class" || name === "id" || name === "title" || name === "lang" || name === "dir" ||
+                   name === "alt" || name === "width" || name === "height" || name === "colspan" || name === "rowspan" ||
+                   name === "scope" || name === "start" || name === "reversed" || name === "open" || name === "datetime" ||
+                   name === "cite" || name === "data-anchor" || name === "target" || name === "rel") {
+          if (name === "target" && !["_blank", "_self"].includes(value.toLowerCase())) node.removeAttribute(attr.name);
+          else if (["width", "height", "colspan", "rowspan", "start"].includes(name) && !/^\d{1,4}(?:%|px)?$/i.test(value)) node.removeAttribute(attr.name);
+        } else {
+          node.removeAttribute(attr.name);
+        }
+      }
+      if (tag === "a" && node.getAttribute("target") === "_blank") node.setAttribute("rel", "noopener noreferrer");
+      clean(node);
+    }
+  };
+  clean(template.content);
+  return template.innerHTML;
+}
+
+const PYTHON_KEYWORDS = new Set([
+  "False", "None", "True", "and", "as", "assert", "async", "await", "break", "class", "continue", "def", "del", "elif", "else",
+  "except", "finally", "for", "from", "global", "if", "import", "in", "is", "lambda", "nonlocal", "not", "or", "pass", "raise",
+  "return", "try", "while", "with", "yield", "match", "case",
+]);
+const PYTHON_BUILTINS = new Set([
+  "__import__", "abs", "all", "any", "ascii", "bin", "bool", "breakpoint", "bytearray", "bytes", "callable", "chr", "classmethod",
+  "compile", "complex", "delattr", "dict", "dir", "divmod", "enumerate", "eval", "exec", "filter", "float", "format", "frozenset",
+  "getattr", "globals", "hasattr", "hash", "help", "hex", "id", "input", "int", "isinstance", "issubclass", "iter", "len", "list",
+  "locals", "map", "max", "memoryview", "min", "next", "object", "oct", "open", "ord", "pow", "print", "property", "range",
+  "repr", "reversed", "round", "set", "setattr", "slice", "sorted", "staticmethod", "str", "sum", "super", "tuple", "type", "vars",
+  "zip",
+]);
+const PYTHON_STRING_START = /(?:[rRuUbBfF]{1,2})?(?:\"\"\"|'''|\"|')/y;
+const PYTHON_IDENTIFIER = /[\p{L}_][\p{L}\p{N}_]*/uy;
+const PYTHON_NUMBER = /(?:0[xX][\da-fA-F](?:_?[\da-fA-F])*|0[bB][01](?:_?[01])*|0[oO][0-7](?:_?[0-7])*|(?:\d(?:_?\d)*(?:\.(?:\d(?:_?\d)*)?)?|\.\d(?:_?\d)*)(?:[eE][+-]?\d(?:_?\d)*)?[jJ]?)/y;
+const PYTHON_OPERATOR = /(?:\*\*=|\/\/=|>>=|<<=|:=|->|==|!=|<=|>=|\+=|-=|\*=|\/=|%=|&=|\|=|\^=|>>|<<|\*\*|\/\/|[+\-*\/%=<>!~&|^@])/y;
+
+function tokenizePython(source) {
+  const tokens = [];
+  let i = 0;
+  let lineStart = 0;
+  let expectedName = null;
+  const push = (kind, text) => {
+    if (!text) return;
+    const last = tokens[tokens.length - 1];
+    if (last && last.kind === kind) last.text += text;
+    else tokens.push({ kind, text });
+  };
+  while (i < source.length) {
+    const ch = source[i];
+    if (ch === "\n") {
+      push(null, ch);
+      i++;
+      lineStart = i;
+      expectedName = null;
+      continue;
+    }
+    if (ch === "#") {
+      const end = source.indexOf("\n", i);
+      const stop = end < 0 ? source.length : end;
+      push("comment", source.slice(i, stop));
+      i = stop;
+      continue;
+    }
+
+    PYTHON_STRING_START.lastIndex = i;
+    const stringStart = PYTHON_STRING_START.exec(source);
+    const previous = i > 0 ? source[i - 1] : "";
+    if (stringStart && (i === 0 || !/[\p{L}\p{N}_]/u.test(previous))) {
+      const opener = stringStart[0].match(/(?:\"\"\"|'''|\"|')$/)[0];
+      const triple = opener.length === 3;
+      const start = i;
+      let j = i + stringStart[0].length;
+      while (j < source.length) {
+        if (source[j] === "\\") { j += Math.min(2, source.length - j); continue; }
+        if (source.startsWith(opener, j)) { j += opener.length; break; }
+        if (!triple && source[j] === "\n") break;
+        j++;
+      }
+      push("string", source.slice(start, j));
+      i = j;
+      continue;
+    }
+
+    if (ch === "@" && source.slice(lineStart, i).trim() === "") {
+      const decorator = /^@[\p{L}_][\p{L}\p{N}_]*(?:\.[\p{L}_][\p{L}\p{N}_]*)*/u.exec(source.slice(i));
+      if (decorator) {
+        push("decorator", decorator[0]);
+        i += decorator[0].length;
+        continue;
+      }
+    }
+
+    PYTHON_NUMBER.lastIndex = i;
+    const number = PYTHON_NUMBER.exec(source);
+    if (number) {
+      push("number", number[0]);
+      i += number[0].length;
+      continue;
+    }
+
+    PYTHON_IDENTIFIER.lastIndex = i;
+    const identifier = PYTHON_IDENTIFIER.exec(source);
+    if (identifier) {
+      const name = identifier[0];
+      let kind = null;
+      if (expectedName) { kind = expectedName; expectedName = null; }
+      else if (PYTHON_KEYWORDS.has(name)) {
+        kind = name === "True" || name === "False" || name === "None" ? "number" : "keyword";
+        if (name === "def") expectedName = "function";
+        if (name === "class") expectedName = "class";
+      } else if (PYTHON_BUILTINS.has(name)) kind = "builtin";
+      push(kind, name);
+      i += name.length;
+      continue;
+    }
+
+    PYTHON_OPERATOR.lastIndex = i;
+    const operator = PYTHON_OPERATOR.exec(source);
+    if (operator) {
+      push("operator", operator[0]);
+      i += operator[0].length;
+      continue;
+    }
+    push(null, ch);
+    i++;
+  }
+  return tokens;
+}
+
+function highlightPythonHtml(source) {
+  return tokenizePython(source).map(({ kind, text }) =>
+    kind ? `<span class="tok-${kind}">${esc(text)}</span>` : esc(text)
+  ).join("");
+}
+
+function highlightPythonSource(source) {
+  return highlightTokenSource(tokenizePython(source));
+}
+
+function highlightTokenSource(tokens) {
+  let line = 1;
+  let html = `<span class="ln">${line}</span>`;
+  for (const { kind, text } of tokens) {
+    const parts = text.split("\n");
+    parts.forEach((part, index) => {
+      if (part) html += kind ? `<span class="tok-${kind}">${esc(part)}</span>` : esc(part);
+      if (index < parts.length - 1) html += "\n<span class=\"ln\">" + (++line) + "</span>";
+    });
+  }
+  return html;
+}
+
+function pushSyntaxToken(tokens, kind, text) {
+  if (!text) return;
+  const last = tokens[tokens.length - 1];
+  if (last && last.kind === kind) last.text += text;
+  else tokens.push({ kind, text });
+}
+
+function tokenizeJson(source) {
+  const tokens = [];
+  const pattern = /"(?:\\.|[^"\\])*"|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null|[{}\[\],:]/g;
+  let cursor = 0;
+  let match;
+  while ((match = pattern.exec(source)) !== null) {
+    pushSyntaxToken(tokens, null, source.slice(cursor, match.index));
+    const token = match[0];
+    let kind;
+    if (token[0] === "\"") kind = /^\s*:/.test(source.slice(pattern.lastIndex)) ? "property" : "string";
+    else if (/^-?\d/.test(token)) kind = "number";
+    else if (/^(?:true|false|null)$/.test(token)) kind = "constant";
+    else kind = "operator";
+    pushSyntaxToken(tokens, kind, token);
+    cursor = pattern.lastIndex;
+  }
+  pushSyntaxToken(tokens, null, source.slice(cursor));
+  return tokens;
+}
+
+function formatJsonForDisplay(source) {
+  try {
+    return JSON.stringify(JSON.parse(source), null, 2);
+  } catch (_) {
+    return source;
+  }
+}
+
+const YAML_BOOLEAN = /^(?:true|false|yes|no|on|off)$/i;
+const YAML_NUMBER = /^[+-]?(?:0[xX][\da-fA-F_]+|0[oO][0-7_]+|0[bB][01_]+|(?:\d[\d_]*(?:\.[\d_]*)?|\.\d[\d_]*)(?:[eE][+-]?\d[\d_]*)?)$/;
+function tokenizeYaml(source) {
+  const tokens = [];
+  const lines = source.split("\n");
+  for (let lineIndex = 0; lineIndex < lines.length; lineIndex++) {
+    const line = lines[lineIndex];
+    let i = 0;
+    const mapping = /^(\s*(?:-\s+)?)(?:"(?:\\.|[^"\\])*"|'(?:''|[^'])*'|[^:#\s][^:]*?)(\s*):(?=\s|$)/.exec(line);
+    if (mapping) {
+      const colon = mapping[0].lastIndexOf(":");
+      const beforeColon = mapping[0].slice(mapping[1].length, colon);
+      const key = beforeColon.trimEnd();
+      pushSyntaxToken(tokens, null, mapping[1]);
+      pushSyntaxToken(tokens, "property", key);
+      pushSyntaxToken(tokens, null, beforeColon.slice(key.length));
+      pushSyntaxToken(tokens, "operator", ":");
+      i = mapping[0].length;
+    }
+
+    while (i < line.length) {
+      const ch = line[i];
+      if (/\s/.test(ch)) { pushSyntaxToken(tokens, null, ch); i++; continue; }
+      if (ch === "#" && (i === 0 || /\s/.test(line[i - 1]))) {
+        pushSyntaxToken(tokens, "comment", line.slice(i));
+        i = line.length;
+        continue;
+      }
+      if (ch === "\"" || ch === "'") {
+        const quote = ch;
+        let j = i + 1;
+        while (j < line.length) {
+          if (quote === "\"" && line[j] === "\\") { j += Math.min(2, line.length - j); continue; }
+          if (line[j] === quote) {
+            if (quote === "'" && line[j + 1] === "'") { j += 2; continue; }
+            j++;
+            break;
+          }
+          j++;
+        }
+        pushSyntaxToken(tokens, "string", line.slice(i, j));
+        i = j;
+        continue;
+      }
+      if (ch === "&" || ch === "*") {
+        const anchor = /^[&*][^\s,[\]{}]+/.exec(line.slice(i));
+        if (anchor) { pushSyntaxToken(tokens, "anchor", anchor[0]); i += anchor[0].length; continue; }
+      }
+      if (ch === "!") {
+        const tag = /^![^\s,[\]{}]+/.exec(line.slice(i));
+        if (tag) { pushSyntaxToken(tokens, "anchor", tag[0]); i += tag[0].length; continue; }
+      }
+      const scalar = /^[^\s,[\]{}|>]+/.exec(line.slice(i));
+      if (scalar) {
+        const value = scalar[0];
+        const lower = value.toLowerCase();
+        const kind = /^(?:null|~)$/i.test(value) || YAML_BOOLEAN.test(value)
+          ? "constant"
+          : YAML_NUMBER.test(value) ? "number" : "string";
+        pushSyntaxToken(tokens, kind, value);
+        i += value.length;
+        continue;
+      }
+      pushSyntaxToken(tokens, "operator", ch);
+      i++;
+    }
+    if (lineIndex < lines.length - 1) pushSyntaxToken(tokens, null, "\n");
+  }
+  return tokens;
+}
+
+function highlightJsonHtml(source) {
+  return tokenizeJson(source).map(({ kind, text }) =>
+    kind ? `<span class="tok-${kind}">${esc(text)}</span>` : esc(text)
+  ).join("");
+}
+
+function highlightYamlHtml(source) {
+  return tokenizeYaml(source).map(({ kind, text }) =>
+    kind ? `<span class="tok-${kind}">${esc(text)}</span>` : esc(text)
+  ).join("");
 }
 
 // 标题锚点：与 GitHub 的 slug 规则一致（小写、去标点、空白转 -），重复标题追加 -1、-2…
@@ -383,8 +1038,14 @@ function renderMdList(lines, start) {
   return { html: html + `</${tag}>`, i };
 }
 
+function stripYamlFrontMatter(lines) {
+  if (!lines.length || !/^\s*---\s*$/.test(lines[0])) return lines;
+  const end = lines.findIndex((line, index) => index > 0 && /^\s*(?:---|\.\.\.)\s*$/.test(line));
+  return end > 0 ? lines.slice(end + 1) : lines;
+}
+
 function renderMarkdown(src) {
-  const lines = src.replace(/\r\n?/g, "\n").split("\n");
+  const lines = stripYamlFrontMatter(src.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n").split("\n"));
   const out = [];
   const splitRow = (r) => r.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((x) => x.trim());
   const LIST_RE = /^\s*([-*+]|\d+\.)\s+/;
@@ -404,11 +1065,38 @@ function renderMarkdown(src) {
         // 流程图：交给 Mermaid 渲染（见 renderMermaid）
         out.push(`<pre class="mermaid">${esc(code.join("\n"))}</pre>`);
       } else {
-        out.push(`<pre class="code"><code>${esc(code.join("\n"))}</code></pre>`);
+        const source = code.join("\n");
+        const language = m[2].toLowerCase();
+        let highlighted = esc(source);
+        if (["py", "python", "python3"].includes(language)) highlighted = highlightPythonHtml(source);
+        else if (language === "json") highlighted = highlightJsonHtml(source);
+        else if (language === "yaml" || language === "yml") highlighted = highlightYamlHtml(source);
+        out.push(`<pre class="code"><code>${highlighted}</code></pre>`);
       }
       continue;
     }
     if (/^\s*$/.test(line)) { i++; continue; }
+    const htmlTag = /^\s*<([A-Za-z][A-Za-z0-9-]*)\b[^>]*>/.exec(line);
+    if (htmlTag && RAW_HTML_BLOCK_TAGS.has(htmlTag[1].toLowerCase())) {
+      const tag = htmlTag[1].toLowerCase();
+      const block = [line];
+      i++;
+      const closeTag = new RegExp("</\\s*" + tag + "\\s*>", "i");
+      const alreadyClosed = VOID_HTML_TAGS.has(tag) || /\/\s*>$/.test(line) || closeTag.test(line);
+      const hasClosing = !alreadyClosed && lines.slice(i).some((candidate) => closeTag.test(candidate));
+      while (!alreadyClosed && i < lines.length) {
+        const next = lines[i];
+        if (!/^\s*$/.test(next) || hasClosing || ["script", "style", "iframe"].includes(tag)) {
+          block.push(next);
+          i++;
+          if (closeTag.test(next)) break;
+        } else {
+          break;
+        }
+      }
+      out.push(block.join("\n"));
+      continue;
+    }
     m = /^(#{1,6})\s+(.*)$/.exec(line);
     if (m) { const n = m[1].length; out.push(`<h${n} id="${esc(uniqueId(m[2]))}">${inline(m[2])}</h${n}>`); i++; continue; }
     if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(line)) { out.push("<hr>"); i++; continue; }
@@ -521,9 +1209,14 @@ function loadChildren(n) {
         n.children.forEach((c) => indexNode(c, n, n.depth + 1));
         n.lazy = false;
         if (visibleInTree(n)) renderTree();
+        if (state.dir === n) renderList();
       })
       .catch((e) => console.warn("加载目录失败", n.path, e))
-      .finally(() => { n.loading = null; });
+      .finally(() => {
+        n.loading = null;
+        if (visibleInTree(n)) renderTree();
+      });
+    if (visibleInTree(n)) renderTree();
   }
   return n.loading;
 }
@@ -548,6 +1241,12 @@ async function loadText(f) {
     const res = await api("file", { path: f.path });
     if (res.text !== undefined) {
       DATA.files[f.path] = res.text;
+      DATA.encodings = DATA.encodings || {};
+      DATA.encodings[f.path] = { name: res.encoding || "UTF-8", bom: !!res.bom };
+      f.encoding = DATA.encodings[f.path];
+      DATA.lineEndings = DATA.lineEndings || {};
+      DATA.lineEndings[f.path] = { name: res.line_ending || "LF" };
+      f.lineEnding = DATA.lineEndings[f.path];
       const title = docTitle(f);
       recent = recent.map((r) => (r.path === f.path ? { ...r, title } : r));
       favs = favs.map((r) => (r.path === f.path ? { ...r, title } : r));
@@ -652,9 +1351,42 @@ function renderTabs() {
   document.querySelectorAll("#tabs .tab").forEach((b) => b.classList.toggle("on", b.dataset.tab === state.tab));
   $("cnt-recent").textContent = recent.length ? ` ${recent.length}` : "";
   $("cnt-fav").textContent = favs.length ? ` ${favs.length}` : "";
+  renderScanStatus();
 }
 
 let state = { dir: DATA.tree, file: null, mode: "render", tab: "dir" };
+let latestScanStatus = null;
+let scanStatusLoading = false;
+function renderScanStatus(status) {
+  if (status) latestScanStatus = status;
+  const el = $("scan-status");
+  const current = latestScanStatus;
+  const visible = LAZY && state.tab === "dir" && current !== null;
+  el.classList.toggle("hidden", !visible);
+  if (!visible) return;
+  const failed = !!current.failed;
+  const scanning = !!current.scanning;
+  const count = new Intl.NumberFormat(DATA.lang || undefined).format(Number(current.processed) || 0);
+  const key = failed ? "scan.failed" : scanning ? "scan.active" : "scan.done";
+  el.textContent = T(key).replace("{0}", count);
+  el.classList.toggle("active", scanning && !failed);
+  el.classList.toggle("error", failed);
+}
+async function refreshScanStatus() {
+  if (!LAZY || scanStatusLoading) return;
+  scanStatusLoading = true;
+  try {
+    renderScanStatus(await api("scan-status", {}));
+  } catch (_) {
+    // Status polling is best-effort; keep the latest known state if a request fails.
+  } finally {
+    scanStatusLoading = false;
+  }
+}
+if (LAZY) {
+  refreshScanStatus();
+  window.setInterval(refreshScanStatus, 1000);
+}
 
 // ---- 左侧目录树 ----
 function renderTree() {
@@ -672,7 +1404,7 @@ function renderTree() {
     row.title = n.path || n.name;
     const caret = document.createElement("span");
     caret.className = "caret";
-    caret.textContent = n.type === "dir" ? (n.open ? "▾" : "▸") : "";
+    caret.textContent = n.type === "dir" ? (n.loading ? "…" : n.open ? "▾" : "▸") : "";
     row.appendChild(caret);
     row.appendChild(document.createTextNode(n.type === "dir" ? "📁 " : "📄 "));
     const name = document.createElement("span");
@@ -905,21 +1637,11 @@ function askSave(proceed) {
   saveBtn.focus();
 }
 async function saveFile() {
-  if (!isDirty()) return;
-  const path = edit.path, content = edit.text;
-  try {
-    const r = await fetch("doc-reader://localhost/save", { method: "POST", headers: { "Content-Type": "text/plain" }, body: JSON.stringify({ path, content }) });
-    const j = await r.json();
-    if (!j.ok) throw new Error(j.error || "unknown");
-    DATA.files[path] = content;
-    const node = NODE_BY_PATH.get(path);
-    if (node) node.size = new TextEncoder().encode(content).length;
-    if (edit && edit.path === path) edit.dirty = false;
-    renderSaveBar();
-    setSaveStatus(T("save.ok"));
-  } catch (e) {
-    setSaveStatus(T("save.fail", String(e && e.message || e)), true);
-  }
+  if (!isDirty() || fileWritePending) return false;
+  const { path, text: content } = edit;
+  const encoding = edit.encoding || { name: "UTF-8", bom: false };
+  const lineEnding = edit.lineEnding || lineEndingInfo({ path }) || { name: "LF" };
+  return writeFileContent(path, content, encoding, lineEnding);
 }
 $("save-btn").onclick = () => saveFile();
 
@@ -928,6 +1650,10 @@ function renderViewer() {
   const body = $("body");
   body.textContent = "";
   const f = state.file;
+  const statusText = f
+    ? (edit && edit.path === f.path ? edit.text : DATA.files[f.path])
+    : undefined;
+  renderContentStatus(f, statusText);
   const kind = f ? RENDERABLE[extOf(f.name)] : undefined;
 
   $("viewer-tools").classList.toggle("hidden", !kind);
@@ -959,8 +1685,9 @@ function renderViewer() {
       const d = document.createElement("div");
       d.id = "rendered";
       HEADING_IDS = new Map();
-      d.innerHTML = renderMarkdown(text);
+      d.innerHTML = sanitizeMarkdownHtml(renderMarkdown(text));
       body.appendChild(d);
+      attachCodeCopyButtons(d);
       renderMermaid(d);
     } else {
       // 沙箱 iframe：允许脚本运行（页面可能是 JS 驱动的幻灯片/交互页），但不共享源，
@@ -992,8 +1719,14 @@ function renderViewer() {
     ta.id = "editor";
     ta.spellcheck = false;
     ta.value = same ? edit.text : text;
-    edit = { path: f.path, text: ta.value, dirty: same ? edit.dirty : false };
-    ta.oninput = () => { edit.text = ta.value; edit.dirty = true; renderSaveBar(); };
+    edit = {
+      path: f.path,
+      text: ta.value,
+      dirty: same ? edit.dirty : false,
+      encoding: same ? edit.encoding : (encodingInfo(f) || { name: "UTF-8", bom: false }),
+      lineEnding: same ? edit.lineEnding : (lineEndingInfo(f) || { name: "LF" }),
+    };
+    ta.oninput = () => { edit.text = ta.value; edit.dirty = true; renderSaveBar(); renderContentStatus(f, ta.value); };
     ta.onkeydown = (e) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") { e.preventDefault(); saveFile(); }
     };
@@ -1007,16 +1740,29 @@ function renderViewer() {
   // 源码视图（带行号）
   const pre = document.createElement("pre");
   pre.id = "content";
-  const lines = text.split("\n");
-  const frag = document.createDocumentFragment();
-  lines.forEach((line, i) => {
-    const ln = document.createElement("span");
-    ln.className = "ln";
-    ln.textContent = String(i + 1);
-    frag.appendChild(ln);
-    frag.appendChild(document.createTextNode(line + (i < lines.length - 1 ? "\n" : "")));
-  });
-  pre.appendChild(frag);
+  const extension = extOf(f.name);
+  if (extension === "py") {
+    pre.classList.add("python-source");
+    pre.innerHTML = highlightPythonSource(text);
+  } else if (extension === "json") {
+    const display = formatJsonForDisplay(text);
+    pre.classList.add("json-source");
+    pre.innerHTML = highlightTokenSource(tokenizeJson(display));
+  } else if (extension === "yaml" || extension === "yml") {
+    pre.classList.add("yaml-source");
+    pre.innerHTML = highlightTokenSource(tokenizeYaml(text));
+  } else {
+    const lines = text.split("\n");
+    const frag = document.createDocumentFragment();
+    lines.forEach((line, i) => {
+      const ln = document.createElement("span");
+      ln.className = "ln";
+      ln.textContent = String(i + 1);
+      frag.appendChild(ln);
+      frag.appendChild(document.createTextNode(line + (i < lines.length - 1 ? "\n" : "")));
+    });
+    pre.appendChild(frag);
+  }
   body.appendChild(pre);
 }
 
@@ -1051,6 +1797,7 @@ async function openByPath(p) {
 }
 function showNotice(text) {
   $("viewer-head").textContent = T("view.failed");
+  renderContentStatus(null);
   const body = $("body");
   body.textContent = "";
   const d = hint(text);
@@ -1554,6 +2301,18 @@ function bindBlankArea() {
 bindBlankArea();
 
 renderAll();
+if (LAZY) {
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    const roots = MULTI_ROOT ? DATA.tree.children : [DATA.tree];
+    roots.filter((root) => root && root.type === "dir" && root.lazy).forEach(loadChildren);
+  }));
+}
+if (DATA.startupProfile) {
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    const firstPaintMs = performance.now().toFixed(1);
+    fetch("doc-reader://localhost/profile?first_paint_ms=" + firstPaintMs).catch(() => {});
+  }));
+}
 // 内容区全屏窗口：直接显示指定文档并进入全屏
 if (IS_FULLVIEW) {
   ensureNode(VIEW_PATH).then((f) => {

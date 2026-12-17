@@ -1,13 +1,15 @@
 //! 把源码视图中的编辑结果写回原文件。
-//! 只允许写入已索引根目录内、扩展名为 md / html 的文件；路径键形如 `标签/相对路径`。
+//! 只允许写入已索引根目录内的文件；路径键形如 `标签/相对路径`。
 
 use std::collections::HashSet;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 
-use anyhow::{bail, Context, Result};
+use anyhow::{anyhow, bail, Context, Result};
+use encoding_rs::{Encoding, UTF_16BE, UTF_16LE, UTF_8};
 
 use crate::config::{ext_matches, RootDir};
+use crate::i18n::{self, Lang};
 
 /// 测试用的唯一后缀（进程号 + 时间）
 #[cfg(test)]
@@ -28,6 +30,69 @@ pub fn write_document(
     logical: &str,
     content: &str,
 ) -> Result<PathBuf> {
+    write_document_with_encoding(roots, extensions, logical, content, "UTF-8", false, "LF", Lang::En)
+        .map(|(path, _)| path)
+}
+
+/// Write edited text using the source file's detected encoding and BOM state.
+pub fn write_document_with_encoding(
+    roots: &[RootDir],
+    extensions: &HashSet<String>,
+    logical: &str,
+    content: &str,
+    encoding_name: &str,
+    bom: bool,
+    line_ending: &str,
+    lang: Lang,
+) -> Result<(PathBuf, u64)> {
+    write_document_with_policy(
+        roots,
+        extensions,
+        logical,
+        content,
+        encoding_name,
+        bom,
+        line_ending,
+        lang,
+        false,
+    )
+}
+
+/// Re-encode any configured text file without allowing its displayed content to be edited.
+pub fn rewrite_document_encoding(
+    roots: &[RootDir],
+    extensions: &HashSet<String>,
+    logical: &str,
+    content: &str,
+    encoding_name: &str,
+    bom: bool,
+    line_ending: &str,
+    lang: Lang,
+) -> Result<(PathBuf, u64)> {
+    write_document_with_policy(
+        roots,
+        extensions,
+        logical,
+        content,
+        encoding_name,
+        bom,
+        line_ending,
+        lang,
+        true,
+    )
+}
+
+fn write_document_with_policy(
+    roots: &[RootDir],
+    extensions: &HashSet<String>,
+    logical: &str,
+    content: &str,
+    encoding_name: &str,
+    bom: bool,
+    line_ending: &str,
+    lang: Lang,
+    encoding_only: bool,
+) -> Result<(PathBuf, u64)> {
     let (label, rel) = logical
         .split_once('/')
         .context("路径格式错误")?;
@@ -46,8 +111,11 @@ pub fn write_document(
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
     let ext = name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
-    if !EDITABLE.contains(&ext.as_str()) || !ext_matches(extensions, &name) {
+    if (!encoding_only && !EDITABLE.contains(&ext.as_str())) || !ext_matches(extensions, &name) {
         bail!("该类型的文件不支持保存");
+    }
+    if !matches!(line_ending, "LF" | "CRLF" | "CR" | "Mixed") {
+        bail!("不支持的换行符格式");
     }
 
     let target = root.path.join(rel_path);
@@ -60,9 +128,144 @@ pub fn write_document(
     if !canon.starts_with(&canon_root) {
         bail!("文件不在索引根目录内");
     }
+    let original = if encoding_only && !EDITABLE.contains(&ext.as_str()) || line_ending == "Mixed" {
+        Some(fs::read(&canon).context("无法读取源文件")?)
+    } else {
+        None
+    };
+    if encoding_only && !EDITABLE.contains(&ext.as_str()) {
+        if !crate::scan::decoded_text_matches_ignoring_line_endings(
+            original.as_deref().context("无法读取源文件")?,
+            content,
+        ) {
+            bail!("{}", i18n::tr(lang, "save.encodingSourceChanged"));
+        }
+    }
 
-    fs::write(&canon, content).with_context(|| format!("写入失败：{}", canon.display()))?;
-    Ok(canon)
+    let encoded_text = if line_ending == "Mixed" {
+        let original_text = original
+            .as_deref()
+            .and_then(crate::scan::decoded_text);
+        preserve_line_endings(content, original_text.as_deref())
+    } else {
+        convert_line_endings(content, line_ending)
+    };
+
+    let encoding = Encoding::for_label(encoding_name.as_bytes())
+        .ok_or_else(|| anyhow!(i18n::trf(lang, "save.encodingUnsupported", &[encoding_name])))?;
+    let (encoded, _, had_errors) = encoding.encode(&encoded_text);
+    if had_errors {
+        bail!("{}", i18n::trf(lang, "save.encodingUnrepresentable", &[encoding_name]));
+    }
+    let bom_bytes: &[u8] = if !bom {
+        &[]
+    } else if encoding == UTF_8 {
+        b"\xEF\xBB\xBF"
+    } else if encoding == UTF_16LE {
+        b"\xFF\xFE"
+    } else if encoding == UTF_16BE {
+        b"\xFE\xFF"
+    } else {
+        bail!("{}", i18n::tr(lang, "save.encodingBomUnsupported"));
+    };
+    let mut bytes = Vec::with_capacity(bom_bytes.len() + encoded.len());
+    bytes.extend_from_slice(bom_bytes);
+    bytes.extend_from_slice(encoded.as_ref());
+
+    if !bom
+        && (encoding == UTF_16LE || encoding == UTF_16BE)
+        && !crate::scan::reliably_decodes_as_bomless_utf16(&bytes, encoding.name())
+    {
+        bail!("{}", i18n::tr(lang, "save.encodingBomRequired"));
+    }
+
+    let size = bytes.len() as u64;
+    fs::write(&canon, bytes).with_context(|| format!("写入失败：{}", canon.display()))?;
+    Ok((canon, size))
+}
+
+fn convert_line_endings(text: &str, line_ending: &str) -> String {
+    let ending = match line_ending {
+        "CRLF" => "\r\n",
+        "CR" => "\r",
+        _ => "\n",
+    };
+    let mut result = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '\r' {
+            if chars.peek() == Some(&'\n') {
+                chars.next();
+            }
+            result.push_str(ending);
+        } else if ch == '\n' {
+            result.push_str(ending);
+        } else {
+            result.push(ch);
+        }
+    }
+    result
+}
+
+fn line_endings_in(text: &str) -> Vec<&'static str> {
+    let bytes = text.as_bytes();
+    let mut endings = Vec::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'\r' if bytes.get(i + 1) == Some(&b'\n') => {
+                endings.push("\r\n");
+                i += 2;
+            }
+            b'\r' => {
+                endings.push("\r");
+                i += 1;
+            }
+            b'\n' => {
+                endings.push("\n");
+                i += 1;
+            }
+            _ => i += 1,
+        }
+    }
+    endings
+}
+
+fn preserve_line_endings(text: &str, original: Option<&str>) -> String {
+    let original_endings = original.map(line_endings_in).unwrap_or_default();
+    let fallback = if original_endings.is_empty() {
+        "\n"
+    } else {
+        let crlf = original_endings.iter().filter(|ending| **ending == "\r\n").count();
+        let cr = original_endings.iter().filter(|ending| **ending == "\r").count();
+        let lf = original_endings.len() - crlf - cr;
+        if crlf >= cr && crlf >= lf {
+            "\r\n"
+        } else if cr > lf {
+            "\r"
+        } else {
+            "\n"
+        }
+    };
+
+    let mut result = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    let mut line = 0;
+    while let Some(ch) = chars.next() {
+        if ch == '\r' {
+            if chars.peek() == Some(&'\n') {
+                chars.next();
+            }
+            result.push_str(original_endings.get(line).copied().unwrap_or(fallback));
+            line += 1;
+        } else if ch == '\n' {
+            result.push_str(original_endings.get(line).copied().unwrap_or(fallback));
+            line += 1;
+        } else {
+            result.push(ch);
+        }
+    }
+    result
 }
 
 #[cfg(test)]

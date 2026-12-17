@@ -31,6 +31,8 @@ fn page_json(
     cfg: &Config,
     tree: &crate::scan::Node,
     files: &std::collections::BTreeMap<String, String>,
+    encodings: &std::collections::BTreeMap<String, crate::scan::TextEncoding>,
+    line_endings: &std::collections::BTreeMap<String, crate::scan::LineEnding>,
     stats: Option<&crate::scan::Stats>,
     generated: &str,
     lazy: bool,
@@ -38,6 +40,7 @@ fn page_json(
     let mut extensions: Vec<String> = cfg.extensions.iter().cloned().collect();
     extensions.sort();
     let data = json!({
+        "version": env!("CARGO_PKG_VERSION"),
         "roots": cfg.roots.iter().map(|r| json!({"label": r.label, "path": root_for_js(&r.path)})).collect::<Vec<_>>(),
         "lang": cfg.lang.code(),
         "extensions": extensions,
@@ -49,7 +52,10 @@ fn page_json(
         "lazy": lazy,
         "tree": tree,
         "files": files,
+        "encodings": encodings,
+        "lineEndings": line_endings,
         "stats": stats,
+        "startupProfile": std::env::var_os("DOCDESK_STARTUP_PROFILE").is_some(),
     });
     to_script_json(&data)
 }
@@ -65,7 +71,16 @@ fn mermaid_tag(needed: bool) -> String {
 
 /// 渲染并原子写入输出 HTML（先写临时文件，再 rename）
 pub fn write_html(cfg: &Config, snap: &Snapshot, generated: &str) -> Result<()> {
-    let json = page_json(cfg, &snap.tree, &snap.files, Some(&snap.stats), generated, false)?;
+    let json = page_json(
+        cfg,
+        &snap.tree,
+        &snap.files,
+        &snap.encodings,
+        &snap.line_endings,
+        Some(&snap.stats),
+        generated,
+        false,
+    )?;
     let mut html = TEMPLATE.replacen(DATA_PLACEHOLDER, &json, 1);
     // 只有文档里真的有 mermaid 代码块时才嵌入 Mermaid，避免其他页面变大
     let needs_mermaid = snap
@@ -89,7 +104,9 @@ pub fn write_html(cfg: &Config, snap: &Snapshot, generated: &str) -> Result<()> 
 pub fn app_html(cfg: &Config, generated: &str) -> Result<String> {
     let tree = crate::scan::shallow_tree(cfg);
     let files = std::collections::BTreeMap::new();
-    let json = page_json(cfg, &tree, &files, None, generated, true)?;
+    let encodings = std::collections::BTreeMap::new();
+    let line_endings = std::collections::BTreeMap::new();
+    let json = page_json(cfg, &tree, &files, &encodings, &line_endings, None, generated, true)?;
     let html = TEMPLATE.replacen(DATA_PLACEHOLDER, &json, 1);
     Ok(html.replacen(
         MERMAID_PLACEHOLDER,

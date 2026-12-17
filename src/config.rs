@@ -18,6 +18,8 @@ pub const DEFAULT_RECENT_MAX: usize = 100;
 pub const MAX_RECENT_MAX: usize = 1000;
 /// 索引根目录的最多个数
 pub const MAX_ROOTS: usize = 50;
+/// 用户可配置的额外排除目录名最多个数（默认排除项不计入）
+pub const MAX_EXTRA_EXCLUDES: usize = 20;
 pub const CONFIG_FILE_NAME: &str = "docdesk.toml";
 pub const OUTPUT_FILE_NAME: &str = "docdesk.html";
 
@@ -26,7 +28,7 @@ pub const DEFAULT_EXCLUDE: &[&str] = &[
 ];
 
 /// 默认索引的文件扩展名（不含点，小写）
-pub const DEFAULT_EXTENSIONS: &[&str] = &["md", "htm", "html", "txt", "csv"];
+pub const DEFAULT_EXTENSIONS: &[&str] = &["md", "htm", "html", "txt", "csv", "py", "yaml", "yml", "json"];
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -93,6 +95,36 @@ where
     Ok(set)
 }
 
+fn normalize_excludes<I>(items: I, lang: Lang) -> Result<HashSet<String>>
+where
+    I: IntoIterator<Item = String>,
+{
+    let mut extras = HashSet::new();
+    for item in items {
+        let name = item.trim();
+        if name.is_empty() {
+            continue;
+        }
+        if name == "."
+            || name == ".."
+            || name
+                .chars()
+                .any(|ch| ch == '/' || ch == '\\' || ch.is_control())
+        {
+            bail!("{}", i18n::tr(lang, "err.excludeName"));
+        }
+        if !DEFAULT_EXCLUDE.contains(&name) {
+            extras.insert(name.to_string());
+            if extras.len() > MAX_EXTRA_EXCLUDES {
+                bail!("{}", i18n::trf(lang, "err.excludeCount", &[&MAX_EXTRA_EXCLUDES.to_string()]));
+            }
+        }
+    }
+    let mut excludes: HashSet<String> = DEFAULT_EXCLUDE.iter().map(|s| s.to_string()).collect();
+    excludes.extend(extras);
+    Ok(excludes)
+}
+
 /// 判断文件名的扩展名是否在索引集合中（大小写不敏感）
 pub fn ext_matches(exts: &HashSet<String>, file_name: &str) -> bool {
     Path::new(file_name)
@@ -134,11 +166,11 @@ pub struct Cli {
     #[arg(long = "recent-max", value_name = "N")]
     pub recent_max: Option<usize>,
 
-    /// 索引的文件扩展名，可重复指定（默认 md,htm,html,txt,csv）
+    /// 索引的文件扩展名，可重复指定（默认 md,htm,html,txt,csv,py,yaml,yml,json）
     #[arg(long = "ext", value_name = "EXT")]
     pub extensions: Vec<String>,
 
-    /// 额外排除的目录/文件名，可重复指定
+    /// 额外排除的目录名（最多 20 个，可重复指定）
     #[arg(long = "exclude")]
     pub exclude: Vec<String>,
 
@@ -306,6 +338,9 @@ pub struct SettingsInput {
     pub recent_max: u64,
     /// 逗号分隔的扩展名，例如 "md, html, txt"
     pub extensions: String,
+    /// 额外排除的目录名，每行一个
+    #[serde(default)]
+    pub exclude: String,
     /// 日志目录：路径、system（系统默认）；留空表示应用所在目录
     #[serde(rename = "logDir", default)]
     pub log_dir: String,
@@ -488,9 +523,13 @@ pub fn resolve_with(cli: Cli, default_config: Option<PathBuf>) -> Result<Config>
         normalize_extensions(DEFAULT_EXTENSIONS)?
     };
 
-    let mut exclude: HashSet<String> = DEFAULT_EXCLUDE.iter().map(|s| s.to_string()).collect();
-    exclude.extend(file.exclude.unwrap_or_default());
-    exclude.extend(cli.exclude);
+    let exclude = normalize_excludes(
+        file.exclude
+            .unwrap_or_default()
+            .into_iter()
+            .chain(cli.exclude),
+        lang,
+    )?;
 
     let config_path = cfg_path.unwrap_or(default_path);
 
@@ -565,6 +604,7 @@ impl Config {
         }
         check_recent_max(input.recent_max as usize, lang)?;
         let extensions = normalize_extensions([input.extensions.as_str()])?;
+        let exclude = normalize_excludes(input.exclude.lines().map(str::to_string), lang)?;
         let log_dir = match input.log_dir.trim() {
             "" => exe_dir(),
             "system" => system_log_dir()?,
@@ -588,7 +628,7 @@ impl Config {
             max_size: input.max_size_kb * 1024,
             recent_max: input.recent_max as usize,
             extensions,
-            exclude: self.exclude.clone(),
+            exclude,
             once: self.once,
             config_path: self.config_path.clone(),
             log_dir,
@@ -667,6 +707,7 @@ mod tests {
             theme: theme.into(),
             max_size_kb: max_kb,
             extensions: "md, html, txt".into(),
+            exclude: String::new(),
             log_dir: String::new(),
             recent_max: 100,
             language: "auto".into(),
