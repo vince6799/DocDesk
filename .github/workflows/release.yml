@@ -23,7 +23,7 @@ jobs:
           - os: macos-latest
             target: aarch64-apple-darwin
             name: macos-arm64
-          - os: macos-latest
+          - os: macos-15-intel
             target: x86_64-apple-darwin
             name: macos-x86_64
     runs-on: ${{ matrix.os }}
@@ -33,10 +33,6 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
-
-      - uses: Swatinem/rust-cache@v2
-        with:
-          key: ${{ matrix.target }}
 
       # Linux：tao/wry 依赖 GTK3 与 WebKitGTK 4.1
       - name: Install Linux system deps

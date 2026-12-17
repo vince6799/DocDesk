@@ -26,8 +26,6 @@ jobs:
         with:
           components: rustfmt, clippy
 
-      - uses: Swatinem/rust-cache@v2
-
       - name: Install Linux system deps
         run: |
           sudo apt-get update
@@ -52,8 +50,6 @@ jobs:
       - uses: actions/checkout@v4
 
       - uses: dtolnay/rust-toolchain@stable
-
-      - uses: Swatinem/rust-cache@v2
 
       - name: Install Linux system deps
         if: runner.os == 'Linux'
