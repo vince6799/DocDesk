@@ -14,6 +14,12 @@ use tao::dpi::LogicalSize;
 use tao::event::{Event, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy, EventLoopWindowTarget};
 use tao::window::{Fullscreen, Window, WindowBuilder};
+#[cfg(target_os = "macos")]
+use tao::platform::macos::EventLoopWindowTargetExtMacOS;
+use tray_icon::menu::{Menu, MenuEvent, MenuItem};
+use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
+#[cfg(target_os = "linux")]
+use tray_icon::{MouseButton, MouseButtonState, TrayIconEvent};
 use wry::{WebView, WebViewBuilder, WebViewId};
 use wry::http::{Request, Response};
 use serde_json::json;
@@ -61,6 +67,22 @@ body{display:flex;align-items:center;justify-content:center;text-align:center;
 @media (prefers-color-scheme: dark){body{background:#0d1117;color:#9198a1}}
 </style></head>
 <body><div>__TEXT__</div></body></html>"#;
+
+const ABOUT_HTML: &str = r#"<!doctype html><html lang="__LANG__"><head><meta charset="utf-8">
+<style>
+html,body{height:100%;margin:0}body{display:flex;align-items:center;justify-content:center;text-align:center;
+font:15px/1.7 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;background:#fff;color:#24292f}
+h1{font-size:23px;margin:0 0 4px}.version{color:#57606a;margin:0 0 12px}p{margin:0}
+@media(prefers-color-scheme:dark){body{background:#0d1117;color:#e6edf3}.version{color:#9198a1}}
+</style></head><body><main><h1>__TITLE__</h1><p class="version">__VERSION__</p><p>__DESCRIPTION__</p></main></body></html>"#;
+
+fn about_html(lang: docdesk::i18n::Lang) -> String {
+    ABOUT_HTML
+        .replace("__LANG__", lang.code())
+        .replace("__TITLE__", docdesk::i18n::tr(lang, "about.title"))
+        .replace("__VERSION__", APP_TITLE)
+        .replace("__DESCRIPTION__", docdesk::i18n::tr(lang, "about.description"))
+}
 
 fn placeholder_html(lang: docdesk::i18n::Lang) -> String {
     PLACEHOLDER_HTML
@@ -116,11 +138,21 @@ enum UserEvent {
     FullviewNav(String),
     /// 调试：查询主窗口状态（仅自测使用）
     Debug,
+    /// 系统托盘菜单项被点击
+    TrayMenu(MenuEvent),
+    /// Linux 桌面环境发送的托盘图标激活事件
+    #[cfg(target_os = "linux")]
+    TrayIcon(TrayIconEvent),
 }
 
 struct SettingsWindow {
     window: Window,
     webview: WebView,
+}
+
+struct AboutWindow {
+    window: Window,
+    _webview: WebView,
 }
 
 /// 内容区全屏窗口：整个屏幕全屏，只显示当前文档的内容
@@ -482,6 +514,8 @@ struct Ui {
     window: Window,
     webview: WebView,
     settings: Option<SettingsWindow>,
+    tray: Option<TrayIcon>,
+    about: Option<AboutWindow>,
 
     /// 自测步骤计数
     dbg_step: u8,
@@ -489,6 +523,28 @@ struct Ui {
 
 /// GUI 页面地址：由自定义协议实时生成（只含每个根目录的第一层，其余按需读取）
 const APP_PAGE_URL: &str = "doc-reader://localhost/app";
+
+/// 简单的 DocDesk 文档图标，直接生成 RGBA 像素，避免运行时依赖外部图标文件。
+fn app_tray_icon() -> Result<Icon> {
+    const SIZE: u32 = 32;
+    let mut rgba = vec![0_u8; (SIZE * SIZE * 4) as usize];
+    for y in 4..28 {
+        for x in 7..25 {
+            let i = ((y * SIZE + x) * 4) as usize;
+            let folded_corner = x >= 19 && y <= 10 && x + y <= 29;
+            let text_line = (y == 14 || y == 18 || y == 22) && (11..=21).contains(&x);
+            let (r, g, b) = if text_line {
+                (240, 246, 255)
+            } else if folded_corner {
+                (118, 174, 250)
+            } else {
+                (44, 118, 230)
+            };
+            rgba[i..i + 4].copy_from_slice(&[r, g, b, 255]);
+        }
+    }
+    Icon::from_rgba(rgba, SIZE, SIZE).context("生成系统托盘图标失败")
+}
 
 fn send_reload(proxy: &EventLoopProxy<UserEvent>) {
     let _ = proxy.send_event(UserEvent::Reload(APP_PAGE_URL.into()));
@@ -800,12 +856,18 @@ fn settings_from_url(url: &str) -> Result<SettingsInput> {
             .find(|(k, _)| k == "language")
             .map(|(_, v)| v.into_owned())
             .unwrap_or_default(),
+        close_behavior: parsed
+            .query_pairs()
+            .find(|(k, _)| k == "closeBehavior")
+            .map(|(_, v)| v.into_owned())
+            .unwrap_or_else(|| "exit".into()),
     })
 }
 
 impl Ui {
     fn open_settings(&mut self, target: &EventLoopWindowTarget<UserEvent>) {
         if let Some(s) = &self.settings {
+            s.window.set_visible(true);
             s.window.set_focus();
             return;
         }
@@ -829,6 +891,7 @@ impl Ui {
             "exclude": extra_excludes.join("\n"),
             "logDir": self.cfg.log_dir.to_string_lossy(),
             "language": self.cfg.lang_setting.map(|l| l.code()).unwrap_or("auto"),
+            "closeBehavior": self.cfg.close_behavior.as_str(),
             "lang": self.cfg.lang.code(),
             "i18n": docdesk::i18n::table(self.cfg.lang),
         });
@@ -923,6 +986,7 @@ impl Ui {
 
         match result {
             Ok(new_cfg) => {
+                let language_changed = new_cfg.lang != self.cfg.lang;
                 if new_cfg.log_dir != self.cfg.log_dir {
                     // 日志目录变化：切换到新目录（init_log 会在新位置继续写日志）
                     if let Err(e) = docdesk::init_log(&new_cfg.log_dir) {
@@ -933,6 +997,14 @@ impl Ui {
                 self.cfg = new_cfg.clone();
                 if let Ok(mut g) = self.shared_cfg.lock() {
                     *g = new_cfg.clone();
+                }
+                if new_cfg.close_behavior == config::CloseBehavior::Exit {
+                    self.tray = None;
+                } else if language_changed && self.tray.is_some() {
+                    self.tray = None;
+                    if let Err(e) = self.ensure_tray() {
+                        log(&format!("更新系统托盘失败: {e:#}"));
+                    }
                 }
                 let _ = self.tx.send(new_cfg);
                 // 保存成功后关闭设置窗口，索引完成后主窗口会自动刷新
@@ -996,8 +1068,105 @@ impl Ui {
         }
     }
 
-    fn handle(&mut self, event: UserEvent, target: &EventLoopWindowTarget<UserEvent>) {
+    fn ensure_tray(&mut self) -> Result<()> {
+        if self.tray.is_some() {
+            return Ok(());
+        }
+        let lang = self.cfg.lang;
+        let menu = Menu::new();
+        let open = MenuItem::with_id("docdesk.open", docdesk::i18n::tr(lang, "tray.open"), true, None);
+        let settings = MenuItem::with_id("docdesk.settings", docdesk::i18n::tr(lang, "tray.settings"), true, None);
+        let about = MenuItem::with_id("docdesk.about", docdesk::i18n::tr(lang, "tray.about"), true, None);
+        let quit = MenuItem::with_id("docdesk.quit", docdesk::i18n::tr(lang, "tray.quit"), true, None);
+        menu.append(&open).context("添加托盘菜单项失败")?;
+        menu.append(&settings).context("添加托盘菜单项失败")?;
+        menu.append(&about).context("添加托盘菜单项失败")?;
+        menu.append(&quit).context("添加托盘菜单项失败")?;
+
+        let tray = TrayIconBuilder::new()
+            .with_tooltip(APP_TITLE)
+            .with_icon(app_tray_icon()?)
+            .with_menu(Box::new(menu))
+            .with_menu_on_left_click(!cfg!(target_os = "linux"))
+            .build()
+            .context("创建系统托盘图标失败")?;
+        self.tray = Some(tray);
+        log("系统托盘图标已创建");
+        Ok(())
+    }
+
+    fn hide_to_tray(&mut self, target: &EventLoopWindowTarget<UserEvent>) {
+        #[cfg(target_os = "macos")]
+        target.set_dock_visibility(false);
+        self.window.set_visible(false);
+        if let Some(settings) = &self.settings {
+            settings.window.set_visible(false);
+        }
+        if let Some(fullview) = &self.fullview {
+            fullview.window.set_visible(false);
+        }
+        if let Some(about) = &self.about {
+            about.window.set_visible(false);
+        }
+        log("主窗口已隐藏到系统托盘");
+    }
+
+    fn show_main(&mut self, target: &EventLoopWindowTarget<UserEvent>) {
+        #[cfg(target_os = "macos")]
+        target.set_dock_visibility(true);
+        self.window.set_visible(true);
+        self.window.set_focus();
+        log("已从系统托盘恢复主窗口");
+    }
+
+    #[cfg(target_os = "linux")]
+    fn handle_tray_icon(&mut self, event: TrayIconEvent, target: &EventLoopWindowTarget<UserEvent>) {
+        if let TrayIconEvent::Click {
+            button: MouseButton::Left,
+            button_state: MouseButtonState::Up,
+            ..
+        } = event
+        {
+            self.show_main(target);
+        }
+    }
+
+    fn open_about(&mut self, target: &EventLoopWindowTarget<UserEvent>) {
+        if let Some(about) = &self.about {
+            about.window.set_visible(true);
+            about.window.set_focus();
+            return;
+        }
+        let lang = self.cfg.lang;
+        let result: Result<AboutWindow> = (|| {
+            let window = WindowBuilder::new()
+                .with_title(docdesk::i18n::tr(lang, "about.title"))
+                .with_inner_size(LogicalSize::new(420.0, 220.0))
+                .with_resizable(false)
+                .build(target)?;
+            let webview = WebViewBuilder::new().with_html(&about_html(lang)).build(&window)?;
+            Ok(AboutWindow { window, _webview: webview })
+        })();
+        match result {
+            Ok(about) => self.about = Some(about),
+            Err(e) => log(&format!("打开关于窗口失败: {e:#}")),
+        }
+    }
+
+    fn handle(&mut self, event: UserEvent, target: &EventLoopWindowTarget<UserEvent>, control_flow: &mut ControlFlow) {
         match event {
+            #[cfg(target_os = "linux")]
+            UserEvent::TrayIcon(event) => self.handle_tray_icon(event, target),
+            UserEvent::TrayMenu(event) => match event.id().as_ref() {
+                "docdesk.open" => self.show_main(target),
+                "docdesk.settings" => {
+                    self.show_main(target);
+                    self.open_settings(target);
+                }
+                "docdesk.about" => self.open_about(target),
+                "docdesk.quit" => *control_flow = ControlFlow::Exit,
+                _ => {}
+            },
             UserEvent::Reload(url) => {
                 if let Err(e) = self.webview.load_url(&url) {
                     log(&format!("刷新页面失败: {e}"));
@@ -1248,6 +1417,17 @@ fn run() -> Result<()> {
     let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
     log_startup_profile(startup_profile, startup_started, "事件循环创建完成");
     let proxy = event_loop.create_proxy();
+    let menu_proxy = proxy.clone();
+    MenuEvent::set_event_handler(Some(std::sync::Arc::new(move |event| {
+        let _ = menu_proxy.send_event(UserEvent::TrayMenu(event));
+    })));
+    #[cfg(target_os = "linux")]
+    {
+        let tray_proxy = proxy.clone();
+        TrayIconEvent::set_event_handler(Some(move |event| {
+            let _ = tray_proxy.send_event(UserEvent::TrayIcon(event));
+        }));
+    }
 
     let window = WindowBuilder::new()
         .with_title(APP_TITLE)
@@ -1332,6 +1512,8 @@ fn run() -> Result<()> {
         window,
         webview,
         settings: None,
+        tray: None,
+        about: None,
         dbg_step: 0,
         fullview: None,
     };
@@ -1345,14 +1527,23 @@ fn run() -> Result<()> {
                 ..
             } => {
                 if window_id == ui.window.id() {
-                    *control_flow = ControlFlow::Exit;
+                    if ui.cfg.close_behavior == config::CloseBehavior::Exit {
+                        *control_flow = ControlFlow::Exit;
+                    } else {
+                        match ui.ensure_tray() {
+                            Ok(()) => ui.hide_to_tray(target),
+                            Err(e) => log(&format!("无法切换到后台运行，主窗口保持打开: {e:#}")),
+                        }
+                    }
                 } else if ui.settings.as_ref().map(|s| s.window.id()) == Some(window_id) {
                     ui.settings = None;
                 } else if ui.fullview.as_ref().map(|f| f.window.id()) == Some(window_id) {
                     ui.close_fullview();
+                } else if ui.about.as_ref().map(|a| a.window.id()) == Some(window_id) {
+                    ui.about = None;
                 }
             }
-            Event::UserEvent(ev) => ui.handle(ev, target),
+            Event::UserEvent(ev) => ui.handle(ev, target, control_flow),
             _ => {}
         }
     });

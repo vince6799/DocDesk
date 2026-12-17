@@ -188,6 +188,16 @@ const STRINGS: &[(&str, [&str; 4])] = &[
     ("s.lang", ["界面语言", "介面語言", "Language", "表示言語"]),
     ("s.lang.auto", ["跟随系统", "跟隨系統", "System", "システムに従う"]),
     ("s.lang.hint", ["修改后立即生效。", "變更後立即生效。", "Takes effect immediately.", "変更後すぐに反映されます。"]),
+    ("s.closeBehavior", ["关闭按钮行为", "關閉按鈕行為", "When the close button is clicked", "閉じるボタンをクリックしたとき"]),
+    ("s.closeBehavior.exit", ["退出程序", "結束程式", "Quit the app", "アプリを終了"]),
+    ("s.closeBehavior.background", ["后台运行（托盘图标）", "在背景執行（系統匣圖示）", "Keep running in the background (tray icon)", "バックグラウンドで実行（トレイアイコン）"]),
+    ("s.closeBehavior.hint", ["后台运行时可通过托盘图标重新打开或退出程序。", "在背景執行時，可透過系統匣圖示重新開啟或結束程式。", "Use the tray icon to reopen or quit the app while it runs in the background.", "バックグラウンド実行中は、トレイアイコンから再表示または終了できます。"]),
+    ("tray.open", ["显示窗口", "顯示視窗", "Show window", "ウィンドウを表示"]),
+    ("tray.settings", ["设置", "設定", "Settings", "設定"]),
+    ("tray.about", ["关于", "關於", "About", "バージョン情報"]),
+    ("tray.quit", ["退出", "結束", "Quit", "終了"]),
+    ("about.title", ["关于 DocDesk", "關於 DocDesk", "About DocDesk", "DocDesk について"]),
+    ("about.description", ["本地文档浏览与索引工具", "本機文件瀏覽與索引工具", "A local document viewer and indexer", "ローカル文書の閲覧・インデックスツール"]),
     ("s.maxsize", ["单文件嵌入内容上限（KB）", "單一檔案嵌入內容上限（KB）", "Max embedded size per file (KB)", "1ファイルの埋め込み上限（KB）"]),
     ("s.maxsize.hint", ["超过该大小的文件只列出，不显示内容。", "超過此大小的檔案只列出，不顯示內容。", "Files larger than this are listed without content.", "このサイズを超えるファイルは一覧表示のみで、内容は表示しません。"]),
     ("s.exts", ["索引的文件扩展名", "索引的檔案副檔名", "File extensions to index", "インデックスする拡張子"]),
@@ -223,6 +233,7 @@ const STRINGS: &[(&str, [&str; 4])] = &[
     ("err.maxSize", ["单文件嵌入上限必须大于 0", "單一檔案嵌入上限必須大於 0", "The size limit must be greater than 0.", "上限は 0 より大きくしてください。"]),
     ("err.recent", ["最近浏览数量必须在 1–{0} 之间（当前 {1}）", "最近瀏覽數量必須在 1–{0} 之間（目前 {1}）", "The recent list size must be between 1 and {0} (currently {1}).", "件数は 1〜{0} の範囲で指定してください（現在 {1}）。"]),
     ("err.language", ["界面语言只能是 auto / zh-CN / zh-TW / en / ja", "介面語言只能是 auto / zh-CN / zh-TW / en / ja", "Language must be auto, zh-CN, zh-TW, en or ja.", "表示言語は auto / zh-CN / zh-TW / en / ja のいずれかです。"]),
+    ("err.closeBehavior", ["关闭按钮行为只能是 exit 或 background", "關閉按鈕行為只能是 exit 或 background", "Close behavior must be exit or background.", "閉じるボタンの動作は exit または background にしてください。"]),
 ];
 
 /// 取得某语言的文本；找不到键时返回键本身

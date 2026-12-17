@@ -59,6 +59,31 @@ impl Theme {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum CloseBehavior {
+    #[default]
+    Exit,
+    Background,
+}
+
+impl CloseBehavior {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Exit => "exit",
+            Self::Background => "background",
+        }
+    }
+
+    fn parse(value: &str, lang: Lang) -> Result<Self> {
+        match value {
+            "exit" => Ok(Self::Exit),
+            "background" => Ok(Self::Background),
+            _ => bail!("{}", i18n::tr(lang, "err.closeBehavior")),
+        }
+    }
+}
+
 /// 把用户输入的扩展名规范化为集合：
 /// 支持逗号/分号/空白分隔，允许写成 `*.md`、`.md`、`MD`，统一为小写、不含点。
 pub fn normalize_extensions<I, S>(items: I) -> Result<HashSet<String>>
@@ -228,6 +253,8 @@ struct FileConfig {
     log_dir: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     language: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    close_behavior: Option<CloseBehavior>,
 }
 
 /// 一个索引根目录
@@ -299,6 +326,8 @@ pub struct Config {
     pub lang_setting: Option<Lang>,
     /// 实际使用的界面语言（已按系统语言解析）
     pub lang: Lang,
+    /// 主窗口关闭时退出，或隐藏到系统托盘
+    pub close_behavior: CloseBehavior,
 }
 
 /// 解析语言设置："auto" 或语言代码；返回 None 表示跟随系统
@@ -347,6 +376,8 @@ pub struct SettingsInput {
     /// 界面语言：auto / zh-CN / zh-TW / en / ja（缺省为 auto）
     #[serde(default)]
     pub language: String,
+    /// 主窗口关闭时退出，或隐藏到系统托盘
+    pub close_behavior: String,
 }
 
 /// 默认目录：可执行文件所在目录。
@@ -486,6 +517,7 @@ pub fn resolve_with(cli: Cli, default_config: Option<PathBuf>) -> Result<Config>
         Some(v) => parse_lang_setting(&v)?,
     };
     let lang = lang_setting.unwrap_or_else(i18n::system_lang);
+    let close_behavior = file.close_behavior.unwrap_or_default();
 
 
     // 索引根目录：命令行 --root 优先于配置文件；未设置时为空，UI 模式下启动后由用户选择；命令行模式下必须设置
@@ -544,6 +576,7 @@ pub fn resolve_with(cli: Cli, default_config: Option<PathBuf>) -> Result<Config>
         log_dir,
         lang_setting,
         lang,
+        close_behavior,
         roots,
         output,
         interval: Duration::from_secs(interval_min * 60),
@@ -593,6 +626,7 @@ impl Config {
             .collect();
         let lang_setting = parse_lang_setting(&input.language)?;
         let lang = lang_setting.unwrap_or_else(i18n::system_lang);
+        let close_behavior = CloseBehavior::parse(&input.close_behavior, lang)?;
         if raw.is_empty() {
             bail!("{}", i18n::tr(lang, "err.noRoot"));
         }
@@ -621,6 +655,7 @@ impl Config {
         Ok(Config {
             lang_setting,
             lang,
+            close_behavior,
             roots,
             output,
             interval: Duration::from_secs(input.interval_minutes * 60),
@@ -663,6 +698,7 @@ impl Config {
             log_dir: (self.log_dir != exe_dir()).then(|| self.log_dir.to_string_lossy().into_owned()),
             // 始终保存实际使用的语言：未设置时保存的是侦测到的系统语言，之后不再重新侦测
             language: Some(self.lang.code().to_string()),
+            close_behavior: Some(self.close_behavior),
         };
         let text = toml::to_string_pretty(&file).context("序列化配置失败")?;
         if let Some(parent) = self.config_path.parent() {
@@ -687,6 +723,7 @@ mod tests {
             roots: vec![RootDir { label: "t".into(), path: dir.to_path_buf() }],
             lang_setting: None,
             lang: Lang::En,
+            close_behavior: CloseBehavior::Exit,
             output: dir.join(OUTPUT_FILE_NAME),
             interval: Duration::from_secs(60 * 60),
             theme: Theme::Auto,
@@ -711,6 +748,7 @@ mod tests {
             log_dir: String::new(),
             recent_max: 100,
             language: "auto".into(),
+            close_behavior: "exit".into(),
         }
     }
 

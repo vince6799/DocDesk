@@ -92,6 +92,15 @@ button:disabled{opacity:.5;cursor:default;filter:none}
 </div>
 
 <div class="field">
+  <label for="closeBehavior" data-i18n="s.closeBehavior">关闭按钮行为</label>
+  <select id="closeBehavior">
+    <option value="exit" data-i18n="s.closeBehavior.exit">退出程序</option>
+    <option value="background" data-i18n="s.closeBehavior.background">后台运行（托盘图标）</option>
+  </select>
+  <div class="hint" data-i18n="s.closeBehavior.hint">后台运行时可通过托盘图标重新打开或退出程序。</div>
+</div>
+
+<div class="field">
   <label for="maxsize" data-i18n="s.maxsize">单文件嵌入内容上限（KB）</label>
   <input id="maxsize" type="number" min="1" step="1">
   <div class="hint" data-i18n="s.maxsize.hint">超过该大小的文件只列出，不显示内容。</div>
@@ -188,6 +197,7 @@ function fill(v) {
   $("interval").value = v.intervalMinutes;
   $("theme").value = v.theme;
   $("language").value = v.language || "auto";
+  $("closeBehavior").value = v.closeBehavior || "exit";
   $("maxsize").value = v.maxSizeKb;
   $("exts").value = v.extensions;
   $("exclude").value = v.exclude || "";
@@ -233,6 +243,7 @@ $("save").onclick = () => {
     logDir: $("logdir").value.trim(),
     recentMax: $("recent").value,
     language: $("language").value,
+    closeBehavior: $("closeBehavior").value,
   });
 };
 

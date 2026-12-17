@@ -48,7 +48,7 @@ cargo build --release
 打包 macOS 应用：
 
 ```bash
-packaging/macos/make-app.sh target/release/docdesk dist 0.1.5
+packaging/macos/make-app.sh target/release/docdesk dist 0.1.6
 # 产物：dist/DocDesk.app
 ```
 

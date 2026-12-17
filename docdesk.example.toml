@@ -31,3 +31,6 @@ max-size-kb = 512
 
 # 界面语言：auto（跟随系统，默认）/ zh-CN（简体）/ zh-TW（繁体）/ en / ja
 # language = "auto"
+
+# 点击主窗口关闭按钮时：exit（退出程序，默认）/ background（隐藏到系统托盘继续运行）
+# close-behavior = "exit"

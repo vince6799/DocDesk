@@ -667,7 +667,7 @@ pub fn read_content(cfg: &Config, rel: &str) -> Result<Content> {
 #[cfg(test)]
 mod lazy_tests {
     use super::*;
-    use crate::config::{Config, RootDir, Theme};
+    use crate::config::{CloseBehavior, Config, RootDir, Theme};
     use crate::i18n::Lang;
     use std::collections::HashSet;
     use std::time::Duration;
@@ -698,6 +698,7 @@ mod lazy_tests {
             log_dir: base.clone(),
             lang_setting: None,
             lang: Lang::En,
+            close_behavior: CloseBehavior::Exit,
         };
         (base, cfg)
     }
