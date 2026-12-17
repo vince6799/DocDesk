@@ -275,7 +275,7 @@ fn save_protocol(
                         .map(|(_, value)| value.into_owned())
                         .unwrap_or_else(|| "unknown".into());
                     log(&format!(
-                        "[启动计时] 页面首帧回报: browser={browser_ms} ms, process={:.1} ms",
+                        "[startup] first paint: browser={browser_ms} ms, process={:.1} ms",
                         startup_started.elapsed().as_secs_f64() * 1000.0
                     ));
                 }
@@ -310,7 +310,7 @@ fn save_protocol(
             let response = get_response(&shared, &store, path, query);
             if startup_profile && path == "/app" {
                 log(&format!(
-                    "[启动计时] /app 页面生成: {:.1} ms, process={:.1} ms",
+                    "[startup] /app page generated: {:.1} ms, process={:.1} ms",
                     request_started.elapsed().as_secs_f64() * 1000.0,
                     startup_started.elapsed().as_secs_f64() * 1000.0
                 ));
@@ -344,7 +344,7 @@ impl Drop for ActiveReadGuard {
 fn log_startup_profile(enabled: bool, started: Instant, stage: &str) {
     if enabled {
         log(&format!(
-            "[启动计时] {stage}: {:.1} ms",
+            "[startup] {stage}: {:.1} ms",
             started.elapsed().as_secs_f64() * 1000.0
         ));
     }
@@ -355,7 +355,7 @@ fn reply(status: u16, content_type: &str, body: Vec<u8>) -> Response<Cow<'static
     if status >= 400 {
         let preview: String = String::from_utf8_lossy(&body).chars().take(300).collect();
         log(&format!(
-            "协议响应 HTTP {status}（{content_type}）: {preview}"
+            "Protocol response HTTP {status} ({content_type}): {preview}"
         ));
     }
     Response::builder()
@@ -419,7 +419,7 @@ fn handle_lists(
     match result {
         Ok(()) => (200, serde_json::json!({"ok": true}).to_string()),
         Err(e) => {
-            log(&format!("收藏/最近浏览保存失败 {}: {e:#}", req.op));
+            log(&format!("Failed to save favorites/recent {}: {e:#}", req.op));
             (200, fail(format!("{e:#}")))
         }
     }
@@ -435,7 +435,7 @@ fn get_response(
     const JSON: &str = "application/json; charset=utf-8";
     let cfg = match shared.lock() {
         Ok(c) => c.clone(),
-        Err(_) => return reply(500, TEXT, "内部错误".into()),
+        Err(_) => return reply(500, TEXT, b"Internal error".to_vec()),
     };
     let rel = url::form_urlencoded::parse(query.as_bytes())
         .find(|(k, _)| k == "path")
@@ -468,7 +468,7 @@ fn get_response(
             let body = match lists {
                 Ok((recent, favs)) => json!({ "recent": to_json(recent), "favs": to_json(favs) }),
                 Err(e) => {
-                    log(&format!("读取收藏/最近浏览失败: {e:#}"));
+                    log(&format!("Failed to read favorites/recent: {e:#}"));
                     json!({ "recent": [], "favs": [] })
                 }
             };
@@ -545,14 +545,14 @@ fn handle_save(
     self_change.finish(result.is_ok());
     match result {
         Ok((p, size)) => {
-            log(&format!("已保存: {}", p.display()));
+            log(&format!("Saved: {}", p.display()));
             (
                 200,
                 serde_json::json!({"ok": true, "size": size}).to_string(),
             )
         }
         Err(e) => {
-            log(&format!("保存失败 {}: {e:#}", req.path));
+            log(&format!("Save failed {}: {}", req.path, save::log_message(&e)));
             if let Some(missing) = e.downcast_ref::<save::SourceParentMissing>() {
                 (
                     200,
@@ -704,17 +704,17 @@ fn handle_op(
     };
     let self_change = self_changes.register(&req.op, self_op_paths(&cfg, &req));
     let result: anyhow::Result<String> = match req.op.as_str() {
-        "mkdir" => save::create_dir(&cfg.roots, &req.path, &req.name),
-        "mkfile" => save::create_file(&cfg.roots, &cfg.extensions, &req.path, &req.name),
-        "rename" => save::rename(&cfg.roots, &cfg.extensions, &req.path, &req.name),
-        "delete" => save::delete(&cfg.roots, &req.path).map(|_| String::new()),
-        "move" => save::move_into(&cfg.roots, &req.path, &req.dest),
+        "mkdir" => save::create_dir(&cfg.roots, &req.path, &req.name, cfg.lang),
+        "mkfile" => save::create_file(&cfg.roots, &cfg.extensions, &req.path, &req.name, cfg.lang),
+        "rename" => save::rename(&cfg.roots, &cfg.extensions, &req.path, &req.name, cfg.lang),
+        "delete" => save::delete(&cfg.roots, &req.path, cfg.lang).map(|_| String::new()),
+        "move" => save::move_into(&cfg.roots, &req.path, &req.dest, cfg.lang),
         other => Err(anyhow::anyhow!("未知操作：{other}")),
     };
     self_change.finish(result.is_ok());
     match result {
         Ok(new_path) => {
-            log(&format!("文件操作 {}: {} → {}", req.op, req.path, new_path));
+            log(&format!("File op {}: {} -> {}", req.op, req.path, new_path));
             // 收藏 / 最近浏览同步：改名、移动更新路径，删除移除记录
             let synced = match (
                 req.op.as_str(),
@@ -728,7 +728,7 @@ fn handle_op(
                 _ => Ok(()),
             };
             if let Err(e) = synced {
-                log(&format!("同步收藏/最近浏览失败: {e:#}"));
+                log(&format!("Failed to sync favorites/recent: {e:#}"));
             }
             // 页面按层加载，操作结果由页面本地更新，不需要重新索引
             (
@@ -737,7 +737,7 @@ fn handle_op(
             )
         }
         Err(e) => {
-            log(&format!("文件操作失败 {} {}: {e:#}", req.op, req.path));
+            log(&format!("File op failed {} {}: {}", req.op, req.path, save::log_message(&e)));
             (200, fail(format!("{e:#}")))
         }
     }
@@ -798,7 +798,7 @@ fn app_tray_icon() -> Result<Icon> {
             rgba[i..i + 4].copy_from_slice(&[r, g, b, 255]);
         }
     }
-    Icon::from_rgba(rgba, SIZE, SIZE).context("生成系统托盘图标失败")
+    Icon::from_rgba(rgba, SIZE, SIZE).context("Failed to generate system tray icon")
 }
 
 fn send_reload(proxy: &EventLoopProxy<UserEvent>) {
@@ -1076,7 +1076,7 @@ fn sync_filesystem_watches(
         if wanted.contains(&root) {
             retained.push(root);
         } else if let Err(error) = watcher.unwatch(&root) {
-            log(&format!("停止监听索引目录失败 {}: {error}", root.display()));
+            log(&format!("Failed to stop watching root {}: {error}", root.display()));
             retained.push(root);
         }
     }
@@ -1088,10 +1088,10 @@ fn sync_filesystem_watches(
         }
         match watcher.watch(&root, RecursiveMode::Recursive) {
             Ok(()) => {
-                log(&format!("开始监听索引目录变化: {}", root.display()));
+                log(&format!("Started watching root: {}", root.display()));
                 watched_roots.push(root);
             }
-            Err(error) => log(&format!("无法监听索引目录 {}: {error}", root.display())),
+            Err(error) => log(&format!("Failed to watch root {}: {error}", root.display())),
         }
     }
 }
@@ -1163,7 +1163,7 @@ fn start_background_fingerprint(
                     state.failed = true;
                     state.retry_after = Some(Instant::now() + Duration::from_secs(5));
                 }
-                log("后台文件指纹扫描意外中断，将在 5 秒后重试");
+                log("Background fingerprint scan interrupted unexpectedly; retrying in 5s");
                 return;
             }
         };
@@ -1202,13 +1202,13 @@ fn start_background_fingerprint(
                     state.failed = true;
                     state.retry_after = Some(Instant::now() + Duration::from_secs(5));
                 }
-                log(&format!("后台读取文件指纹失败: {error:#}"));
+                log(&format!("Background fingerprint scan failed: {error:#}"));
                 false
             }
         };
         if completed && startup_profile && log_startup_completion {
             log(&format!(
-                "[启动计时] 后台文件指纹完成: scan={:.1} ms, process={:.1} ms",
+                "[startup] background fingerprint done: scan={:.1} ms, process={:.1} ms",
                 scan_started.elapsed().as_secs_f64() * 1000.0,
                 startup_started.elapsed().as_secs_f64() * 1000.0
             ));
@@ -1290,7 +1290,7 @@ fn spawn_watcher(
                             .collect::<Vec<_>>()
                             .join(", ");
                         log(&format!(
-                            "忽略 DocDesk 自身操作产生的文件系统通知：{details}"
+                            "Ignoring self-initiated filesystem notification: {details}"
                         ));
                     }
                     if !classified.1.is_empty() {
@@ -1307,12 +1307,12 @@ fn spawn_watcher(
                                 .join(", ");
                             let remaining = classified.1.len().saturating_sub(5);
                             let suffix = if remaining > 0 {
-                                format!(" 等另外 {remaining} 项")
+                                format!(" and {remaining} more")
                             } else {
                                 String::new()
                             };
                             log(&format!(
-                                "检测到外部文件系统变化：kind={:?}, paths={paths}{suffix}；进入合并扫描队列",
+                                "External filesystem change detected: kind={:?}, paths={paths}{suffix}; queued for coalesced scan",
                                 event.kind
                             ));
                             if event_tx.send(WatcherCommand::FilesystemChanged).is_err() {
@@ -1321,13 +1321,13 @@ fn spawn_watcher(
                         }
                     }
                 }
-                Err(error) => log(&format!("索引目录变化监听报告错误: {error}")),
+                Err(error) => log(&format!("Filesystem watcher error: {error}")),
             },
         ) {
             Ok(watcher) => Some(watcher),
             Err(error) => {
                 log(&format!(
-                    "无法启动索引目录变化监听，将继续使用周期扫描: {error}"
+                    "Failed to start filesystem watcher, falling back to periodic scan: {error}"
                 ));
                 None
             }
@@ -1353,7 +1353,7 @@ fn spawn_watcher(
         }
 
         log(&format!(
-            "每 {} 分钟执行周期指纹检查，并实时监听索引目录变化",
+            "Checking fingerprints every {} min and watching roots for changes",
             cfg.interval.as_secs() / 60
         ));
         let mut next_periodic = Instant::now() + cfg.interval;
@@ -1394,7 +1394,7 @@ fn spawn_watcher(
                     let compare_existing = value.is_some();
                     if scan_for_fs_change {
                         event_queued.store(false, Ordering::Relaxed);
-                        log("检测到索引目录变化，开始合并后的指纹扫描");
+                        log("Detected root changes, starting coalesced fingerprint scan");
                     }
                     start_background_fingerprint(
                         cfg.clone(),
@@ -1453,7 +1453,7 @@ fn spawn_watcher(
                         quiet_deadline = None;
                         max_deadline = None;
                         log(&format!(
-                            "索引范围配置已更新，根目录 {} 个，重新计算指纹",
+                            "Index scope updated ({} roots), recomputing fingerprint",
                             cfg.roots.len()
                         ));
                         if cfg.root_is_set() {
@@ -1483,7 +1483,7 @@ fn spawn_watcher(
                             }
                         }
                     } else {
-                        log("配置已更新，索引范围未变化，跳过指纹扫描");
+                        log("Config updated, index scope unchanged, skipping fingerprint scan");
                     }
                     send_reload(&proxy);
                 }
@@ -1536,7 +1536,7 @@ fn query_value(url: &str, key: &str) -> Option<String> {
 }
 
 fn settings_from_url(url: &str) -> Result<SettingsInput> {
-    let parsed = url::Url::parse(url).context("无法解析设置地址")?;
+    let parsed = url::Url::parse(url).context("Failed to parse settings URL")?;
     let get = |key: &str| -> Result<String> {
         parsed
             .query_pairs()
@@ -1633,8 +1633,8 @@ impl Ui {
         let result: Result<SettingsWindow> = (|| {
             let window = WindowBuilder::new()
                 .with_title(docdesk::i18n::tr(self.cfg.lang, "s.title"))
-                .with_inner_size(LogicalSize::new(500.0, 620.0))
-                .with_min_inner_size(LogicalSize::new(440.0, 460.0))
+                .with_inner_size(LogicalSize::new(560.0, 620.0))
+                .with_min_inner_size(LogicalSize::new(520.0, 460.0))
                 .with_resizable(true)
                 .build(target)?;
             let webview = WebViewBuilder::new()
@@ -1649,11 +1649,11 @@ impl Ui {
                 let size = s.window.inner_size();
                 self.settings = Some(s);
                 log(&format!(
-                    "设置窗口已打开（{}×{} 物理像素）",
+                    "Settings window opened ({}x{} physical px)",
                     size.width, size.height
                 ));
             }
-            Err(e) => log(&format!("打开设置窗口失败: {e:#}")),
+            Err(e) => log(&format!("Failed to open settings window: {e:#}")),
         }
     }
 
@@ -1661,7 +1661,7 @@ impl Ui {
         if let Some(s) = &self.settings
             && let Err(e) = s.webview.evaluate_script(script)
         {
-            log(&format!("设置页面通信失败: {e}"));
+            log(&format!("Settings page IPC failed: {e}"));
         }
     }
 
@@ -1712,7 +1712,7 @@ impl Ui {
             }
             "cancel" => self.settings = None,
             "save" => self.save_settings(url),
-            other => log(&format!("未知设置动作: {other}")),
+            other => log(&format!("Unknown settings action: {other}")),
         }
     }
 
@@ -1758,11 +1758,11 @@ impl Ui {
                 if new_cfg.log_dir != self.cfg.log_dir {
                     // 日志目录变化：切换到新目录（init_log 会在新位置继续写日志）
                     if let Err(e) = docdesk::init_log(&new_cfg.log_dir) {
-                        log(&format!("切换日志目录失败: {e:#}"));
+                        log(&format!("Failed to switch log directory: {e:#}"));
                     }
                 }
                 log(&format!(
-                    "设置已保存到 {}：根目录 {} 个，间隔 {} 分钟，语言 {}，日志目录 {}，自动检查更新 {}",
+                    "Settings saved to {}: {} roots, interval {} min, language {}, log dir {}, check updates {}",
                     new_cfg.config_path.display(),
                     new_cfg.roots.len(),
                     new_cfg.interval.as_secs() / 60,
@@ -1778,7 +1778,7 @@ impl Ui {
                     self.tray = None;
                     self.update_menu_item = None;
                     if let Err(e) = self.ensure_tray() {
-                        log(&format!("更新系统托盘失败: {e:#}"));
+                        log(&format!("Failed to update system tray: {e:#}"));
                     }
                 }
                 let _ = self.tx.send(WatcherCommand::Config(Box::new(new_cfg)));
@@ -1836,16 +1836,16 @@ impl Ui {
         match result {
             Ok(f) => {
                 self.fullview = Some(f);
-                log(&format!("已打开内容区全屏窗口: {path}"));
+                log(&format!("Opened content fullscreen window: {path}"));
             }
-            Err(e) => log(&format!("打开内容区全屏窗口失败: {e:#}")),
+            Err(e) => log(&format!("Failed to open content fullscreen window: {e:#}")),
         }
     }
 
     /// 关闭内容区全屏窗口（主窗口不受影响）
     fn close_fullview(&mut self) {
         if self.fullview.take().is_some() {
-            log("已关闭内容区全屏窗口");
+            log("Closed content fullscreen window");
         }
     }
 
@@ -1891,12 +1891,12 @@ impl Ui {
             true,
             None,
         );
-        menu.append(&open).context("添加托盘菜单项失败")?;
-        menu.append(&settings).context("添加托盘菜单项失败")?;
-        menu.append(&about).context("添加托盘菜单项失败")?;
-        menu.append(&check_updates).context("添加托盘菜单项失败")?;
-        menu.append(&update_item).context("添加托盘菜单项失败")?;
-        menu.append(&quit).context("添加托盘菜单项失败")?;
+        menu.append(&open).context("Failed to add tray menu item")?;
+        menu.append(&settings).context("Failed to add tray menu item")?;
+        menu.append(&about).context("Failed to add tray menu item")?;
+        menu.append(&check_updates).context("Failed to add tray menu item")?;
+        menu.append(&update_item).context("Failed to add tray menu item")?;
+        menu.append(&quit).context("Failed to add tray menu item")?;
 
         let tray = TrayIconBuilder::new()
             .with_tooltip(APP_TITLE)
@@ -1904,10 +1904,10 @@ impl Ui {
             .with_menu(Box::new(menu))
             .with_menu_on_left_click(!cfg!(target_os = "linux"))
             .build()
-            .context("创建系统托盘图标失败")?;
+            .context("Failed to create system tray icon")?;
         self.tray = Some(tray);
         self.update_menu_item = Some(update_item);
-        log("系统托盘图标已创建");
+        log("System tray icon created");
         Ok(())
     }
 
@@ -1958,7 +1958,7 @@ impl Ui {
             if let Err(error) = about._webview.evaluate_script(&format!(
                 "document.getElementById('update-status').textContent = {text};"
             )) {
-                log(&format!("更新关于页面状态失败: {error}"));
+                log(&format!("Failed to update about page status: {error}"));
             }
         }
     }
@@ -1977,12 +1977,12 @@ impl Ui {
         const SCRIPT: &str =
             "window.__docDeskRefreshIndexedData && window.__docDeskRefreshIndexedData()";
         if let Err(error) = self.webview.evaluate_script(SCRIPT) {
-            log(&format!("通知主页面刷新索引数据失败: {error}"));
+            log(&format!("Failed to notify main page to refresh index: {error}"));
         }
         if let Some(fullview) = &self.fullview
             && let Err(error) = fullview.webview.evaluate_script(SCRIPT)
         {
-            log(&format!("通知全屏页面刷新索引数据失败: {error}"));
+            log(&format!("Failed to notify fullscreen page to refresh index: {error}"));
         }
     }
 
@@ -1991,7 +1991,7 @@ impl Ui {
             let url = release.url.clone();
             thread::spawn(move || {
                 if let Err(error) = open::that(&url) {
-                    log(&format!("打开 GitHub Release 页面失败: {error}"));
+                    log(&format!("Failed to open GitHub Release page: {error}"));
                 }
             });
         }
@@ -2013,7 +2013,7 @@ impl Ui {
                 self.set_update_view(UpdateView::Current);
             }
             Err(error) => {
-                log(&format!("检查更新失败: {error:#}"));
+                log(&format!("Update check failed: {error:#}"));
                 self.set_update_view(if manual {
                     UpdateView::Failed
                 } else {
@@ -2037,7 +2037,7 @@ impl Ui {
         if let Some(about) = &self.about {
             about.window.set_visible(false);
         }
-        log("主窗口已隐藏到系统托盘");
+        log("Main window hidden to system tray");
     }
 
     #[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
@@ -2046,7 +2046,7 @@ impl Ui {
         target.set_dock_visibility(true);
         self.window.set_visible(true);
         self.window.set_focus();
-        log("已从系统托盘恢复主窗口");
+        log("Main window restored from system tray");
     }
 
     #[cfg(target_os = "linux")]
@@ -2089,7 +2089,7 @@ impl Ui {
         })();
         match result {
             Ok(about) => self.about = Some(about),
-            Err(e) => log(&format!("打开关于窗口失败: {e:#}")),
+            Err(e) => log(&format!("Failed to open about window: {e:#}")),
         }
     }
 
@@ -2121,12 +2121,12 @@ impl Ui {
             UserEvent::IndexChanged => self.refresh_indexed_data(),
             UserEvent::Reload(url) => {
                 if let Err(e) = self.webview.load_url(&url) {
-                    log(&format!("刷新页面失败: {e}"));
+                    log(&format!("Failed to reload page: {e}"));
                 }
             }
             UserEvent::MainNav(url) => {
                 if url.trim_start_matches(APP_SCHEME).starts_with("settings") {
-                    log("点击「设置」，准备打开设置窗口");
+                    log("Clicked Settings, opening settings window");
                     self.open_settings(target);
                 } else if url.trim_start_matches(APP_SCHEME).starts_with("fullview") {
                     if self.window.fullscreen().is_some() {
@@ -2139,7 +2139,7 @@ impl Ui {
                         self.open_fullview(target, &path);
                     }
                 } else {
-                    log(&format!("未知主窗口动作: {url}"));
+                    log(&format!("Unknown main window action: {url}"));
                 }
             }
             UserEvent::SettingsNav(url) => self.on_settings_nav(&url),
@@ -2172,10 +2172,10 @@ impl Ui {
                         Some(fv) => {
                             let js = "JSON.stringify({fs: document.body.classList.contains('fs'), view: location.search, head: document.getElementById('viewer-head').textContent})";
                             let _ = fv.webview.evaluate_script_with_callback(js, |r| {
-                                log(&format!("[调试] 内容区全屏窗口: {r}"));
+                                log(&format!("[debug] fullscreen window: {r}"));
                             });
                         }
-                        None => log("[调试] 内容区全屏窗口未打开"),
+                        None => log("[debug] fullscreen window not open"),
                     },
                     3 => {
                         if let Some(fv) = &self.fullview {
@@ -2196,27 +2196,27 @@ impl Ui {
                     9 => {
                         let js = "window.__mm || 'not ready'";
                         let _ = self.webview.evaluate_script_with_callback(js, |r| {
-                            log(&format!("[调试] Mermaid 解析: {r}"));
+                            log(&format!("[debug] Mermaid parse: {r}"));
                         });
                     }
                     7 => {
                         let js = "JSON.stringify({svg: document.querySelectorAll('#rendered svg').length, errorSvg: [...document.querySelectorAll('#rendered svg')].filter((s) => s.textContent.includes('Syntax error')).length, mermaidLoaded: typeof mermaid !== 'undefined'})";
                         let _ = self.webview.evaluate_script_with_callback(js, |r| {
-                            log(&format!("[调试] Mermaid 渲染: {r}"));
+                            log(&format!("[debug] Mermaid render: {r}"));
                         });
                     }
                     5 => {
                         // 最近浏览 / 收藏：打开文档 → 收藏 → 切换标签 → 检查结果，最后清理测试数据
                         let js = "(() => { const f = NODE_BY_PATH.get('docs/tools/superpowers/superpowers-guide.md'); showFile(f); const recentAfterOpen = recent.length; const title = recent[0] && recent[0].title; toggleFav(f); const favCount = favs.length; const btn = $('fav').textContent; document.querySelector('#tabs .tab[data-tab=recent]').click(); const rows = document.querySelectorAll('#doclist tbody tr').length; const tab = state.tab; document.querySelector('#tabs .tab[data-tab=fav]').click(); const favRows = document.querySelectorAll('#doclist tbody tr').length; toggleFav(f); const emptyAfterDel = document.getElementById('doclist').textContent.includes('暂无收藏'); toggleFav(f); const rowsAfterAdd = document.querySelectorAll('#doclist tbody tr').length; const addedShown = document.getElementById('doclist').textContent.includes(f.name || '') && !document.getElementById('doclist').textContent.includes('暂无收藏'); toggleFav(f); recent = recent.filter((r) => r.path !== f.path); saveLists(); if (LAZY) post({ op: 'drop', path: f.path }); document.querySelector('#tabs .tab[data-tab=dir]').click(); return JSON.stringify({recentAfterOpen, title, favCount, btn, recentRows: rows, tab, favRows, emptyAfterDel, rowsAfterAdd, addedShown}); })()";
                         let _ = self.webview.evaluate_script_with_callback(js, |r| {
-                            log(&format!("[调试] 最近浏览/收藏: {r}"));
+                            log(&format!("[debug] recent/favorites: {r}"));
                         });
                     }
                     4 => {
                         // 模拟拖动分隔条：按下 → 向下移动到距顶部 300px → 松开
                         let js = "(() => { const list = document.getElementById('filelist'); const sp = document.getElementById('splitter'); const top = document.getElementById('right').getBoundingClientRect().top; const before = list.offsetHeight; sp.dispatchEvent(new MouseEvent('mousedown', {bubbles: true, clientY: top + before})); document.dispatchEvent(new MouseEvent('mousemove', {clientY: top + 300})); document.dispatchEvent(new MouseEvent('mouseup', {})); const sb = document.getElementById('sidebar'); const grip = document.getElementById('sidebar-grip'); const gr = grip.getBoundingClientRect(); const sbStart = sb.getBoundingClientRect().left; grip.dispatchEvent(new MouseEvent('mousedown', {bubbles: true, clientX: gr.left + 3})); document.dispatchEvent(new MouseEvent('mousemove', {clientX: 5000})); document.dispatchEvent(new MouseEvent('mouseup', {})); const wideVar = document.documentElement.style.getPropertyValue('--side-w'); grip.dispatchEvent(new MouseEvent('mousedown', {bubbles: true, clientX: gr.left + 3})); document.dispatchEvent(new MouseEvent('mousemove', {clientX: sbStart + 50})); document.dispatchEvent(new MouseEvent('mouseup', {})); const narrowVar = document.documentElement.style.getPropertyValue('--side-w'); return JSON.stringify({before: before, after: list.offsetHeight, sidebarWideDrag: wideVar, sidebarNarrowDrag: narrowVar, half: Math.floor(window.innerWidth / 2)}); })()";
                         let _ = self.webview.evaluate_script_with_callback(js, |r| {
-                            log(&format!("[调试] 分隔条拖动: {r}"));
+                            log(&format!("[debug] splitter drag: {r}"));
                         });
                     }
                     10 => {
@@ -2228,7 +2228,7 @@ impl Ui {
                     11 => {
                         let js = "JSON.stringify({max: document.body.classList.contains('max'), sidebarHidden: getComputedStyle(document.getElementById('sidebar')).display === 'none', headerHidden: getComputedStyle(document.querySelector('header')).display === 'none', viewerShown: getComputedStyle(document.getElementById('viewer')).display !== 'none', btn: document.getElementById('max').textContent})";
                         let _ = self.webview.evaluate_script_with_callback(js, |r| {
-                            log(&format!("[调试] 内容区最大化: {r}"));
+                            log(&format!("[debug] content maximize: {r}"));
                         });
                     }
                     12 => {
@@ -2241,7 +2241,7 @@ impl Ui {
                         // 文件列表：图标模式 / 列表模式 / 隐藏与显示
                         let js = "(() => { document.getElementById('view-icon').click(); const cards = document.querySelectorAll('#filelist .card').length; const iconOn = document.getElementById('view-icon').classList.contains('on'); document.getElementById('view-list').click(); const rows = document.querySelectorAll('#filelist tbody tr').length; document.getElementById('list-toggle').click(); const hiddenDisp = getComputedStyle(document.getElementById('filelist')).display; const hiddenLabel = document.getElementById('list-toggle').textContent; document.getElementById('list-toggle').click(); const shownDisp = getComputedStyle(document.getElementById('filelist')).display; return JSON.stringify({cards, iconOn, rows, hiddenDisp, hiddenLabel, shownDisp}); })()";
                         let _ = self.webview.evaluate_script_with_callback(js, |r| {
-                            log(&format!("[调试] 文件列表: {r}"));
+                            log(&format!("[debug] file list: {r}"));
                         });
                     }
                     14 => {
@@ -2253,7 +2253,7 @@ impl Ui {
                         let _ = self.webview.evaluate_script_with_callback(
                             "String(window.__saveTest)",
                             |r| {
-                                log(&format!("[调试] 保存协议: {r}"));
+                                log(&format!("[debug] save protocol: {r}"));
                             },
                         );
                     }
@@ -2261,14 +2261,14 @@ impl Ui {
                         // 编辑流程：修改后切换文档弹出确认框；「放弃修改」后继续切换（测试不写入文件）
                         let js = "(() => { showFile(NODE_BY_PATH.get('docs/TVO-10949/draft/HLD.md')); state.mode = 'source'; renderViewer(); const ta = document.getElementById('editor'); const hidden0 = document.getElementById('save-btn').classList.contains('hidden'); ta.value = ta.value + ' '; ta.dispatchEvent(new Event('input')); const shown = !document.getElementById('save-btn').classList.contains('hidden'); const before = state.file; showFile(NODE_BY_PATH.get('docs/Mac/INDEX.md')); const dialog = !!document.getElementById('save-ask'); const blocked = state.file === before; document.querySelectorAll('#save-ask button')[1].click(); const discarded = state.file && state.file.path === 'docs/Mac/INDEX.md'; ta && (ta.value = ta.value); return JSON.stringify({editor: !!ta, hidden0, shown, dialog, blocked, discarded, dialogGone: !document.getElementById('save-ask')}); })()";
                         let _ = self.webview.evaluate_script_with_callback(js, |r| {
-                            log(&format!("[调试] 编辑流程: {r}"));
+                            log(&format!("[debug] edit flow: {r}"));
                         });
                     }
                     17 => {
                         // 放弃修改后切回源码：应显示原文，而不是被放弃的草稿（测试后不写入文件）
                         let js = "(() => { const path = 'docs/TVO-10949/draft/HLD.md'; showFile(NODE_BY_PATH.get(path)); state.mode = 'source'; renderViewer(); const ta = document.getElementById('editor'); ta.value = ta.value + ' DRAFT'; ta.dispatchEvent(new Event('input')); document.getElementById('mode-render').click(); document.querySelectorAll('#save-ask button')[1].click(); document.getElementById('mode-source').click(); const back = document.getElementById('editor'); const restored = back && back.value === DATA.files[path]; return JSON.stringify({restored, mode: state.mode}); })()";
                         let _ = self.webview.evaluate_script_with_callback(js, |r| {
-                            log(&format!("[调试] 放弃后切回: {r}"));
+                            log(&format!("[debug] discard and switch: {r}"));
                         });
                     }
                     18 => {
@@ -2280,7 +2280,7 @@ impl Ui {
                         let _ = self.webview.evaluate_script_with_callback(
                             "String(window.__opTest)",
                             |r| {
-                                log(&format!("[调试] 文件管理: {r}"));
+                                log(&format!("[debug] file management: {r}"));
                             },
                         );
                     }
@@ -2293,7 +2293,7 @@ impl Ui {
                         let _ = self.webview.evaluate_script_with_callback(
                             "String(window.__listSync)",
                             |r| {
-                                log(&format!("[调试] 收藏/最近同步: {r}"));
+                                log(&format!("[debug] favorites/recent sync: {r}"));
                             },
                         );
                     }
@@ -2304,7 +2304,7 @@ impl Ui {
                     23 => {
                         let js = "JSON.stringify((() => { const f = $('filelist'); return { sh: f.scrollHeight, ch: f.clientHeight, ov: getComputedStyle(f).overflowY, cards: f.querySelectorAll('.card').length, h: Math.round(f.getBoundingClientRect().height) }; })())";
                         let _ = self.webview.evaluate_script_with_callback(js, |r| {
-                            log(&format!("[调试] 图标视图高度: {r}"));
+                            log(&format!("[debug] icon view height: {r}"));
                         });
                     }
                     24 => {
@@ -2314,21 +2314,21 @@ impl Ui {
                     25 => {
                         let js = "(() => { const r = JSON.stringify({heads: [...document.querySelectorAll('#filelist thead th')].map((t) => t.textContent), first: [...document.querySelectorAll('#filelist tbody tr td:first-child')].slice(0, 4).map((t) => t.textContent)}); localStorage.setItem('doc-reader-list-sort', JSON.stringify({key: 'name', dir: 1})); return r; })()";
                         let _ = self.webview.evaluate_script_with_callback(js, |r| {
-                            log(&format!("[调试] 列表排序: {r}"));
+                            log(&format!("[debug] list sort: {r}"));
                         });
                     }
                     26 => {
                         // 完整路径（复制按钮所用）与复制按钮是否存在
                         let js = "JSON.stringify({abs: absPath('docs/TVO-10949/draft/HLD.md'), copyBtn: !!document.querySelector('#viewer-head .copy-path'), crumbCopy: !!document.querySelector('#crumb .copy-path, #crumb .copy-btn'), toggle: document.getElementById('toggle').textContent, modes: [document.getElementById('mode-render').textContent, document.getElementById('mode-source').textContent], max: document.getElementById('max').textContent, fav: document.getElementById('fav').textContent})";
                         let _ = self.webview.evaluate_script_with_callback(js, |r| {
-                            log(&format!("[调试] 复制路径: {r}"));
+                            log(&format!("[debug] copy path: {r}"));
                         });
                     }
                     _ => {}
                 }
                 let js = "JSON.stringify({fs: document.body.classList.contains('fs'), exitBtnShown: document.getElementById('fs-exit').classList.contains('show'), toolbarHidden: getComputedStyle(document.getElementById('viewer-bar')).display === 'none'})";
                 let _ = self.webview.evaluate_script_with_callback(js, move |r| {
-                    log(&format!("[调试 步骤{step}] 页面状态: {r}"));
+                    log(&format!("[debug step {step}] page state: {r}"));
                 });
             }
         }
@@ -2339,7 +2339,7 @@ fn main() {
     docdesk::install_panic_log();
     // GUI 程序没有终端可以显示错误，启动失败时用原生弹窗提示
     if let Err(e) = run() {
-        log(&format!("启动失败: {e:#}"));
+        log(&format!("Startup failed: {e:#}"));
         rfd::MessageDialog::new()
             .set_title(APP_TITLE)
             .set_description(docdesk::i18n::trf(
@@ -2359,33 +2359,33 @@ fn run() -> Result<()> {
     let cli = Cli::parse();
     // 更名前的数据（Doc Reader 目录）：首次启动新版本时复制到新的数据目录
     match config::migrate_legacy_data() {
-        Ok(true) => eprintln!("已从旧数据目录复制设置与收藏数据"),
+        Ok(true) => eprintln!("Copied settings and favorites from legacy data directory"),
         Ok(false) => {}
-        Err(e) => eprintln!("警告: 迁移旧数据目录失败: {e:#}"),
+        Err(e) => eprintln!("Warning: failed to migrate legacy data directory: {e:#}"),
     }
     // 设置文件默认位于用户数据目录（不随应用包变化）；--config 仍然优先
     let default_config = config::app_data_dir()?.join(config::CONFIG_FILE_NAME);
     let mut cfg = config::resolve_with(cli, Some(default_config))?;
-    log_startup_profile(startup_profile, startup_started, "配置加载完成");
+    log_startup_profile(startup_profile, startup_started, "config loaded");
     // 语言未设置：只在第一次启动时侦测系统语言并写入配置文件，之后直接使用保存的语言
     if cfg.lang_setting.is_none() {
         match config::persist_language(&cfg.config_path, cfg.lang) {
             Ok(()) => {
                 cfg.lang_setting = Some(cfg.lang);
                 log(&format!(
-                    "首次启动，已按系统语言设置界面语言: {}",
+                    "First launch, set UI language from system locale: {}",
                     cfg.lang.code()
                 ));
             }
-            Err(e) => log(&format!("警告: 无法保存语言设置: {e:#}")),
+            Err(e) => log(&format!("Warning: failed to save language setting: {e:#}")),
         }
     }
     if let Err(e) = docdesk::init_log(&cfg.log_dir) {
-        log(&format!("警告: {e:#}（日志仅输出到终端）"));
+        log(&format!("Warning: {e:#} (logging to terminal only)"));
     }
     docdesk::log_environment(&cfg);
     for r in &cfg.roots {
-        log(&format!("根目录 [{}]: {}", r.label, r.path.display()));
+        log(&format!("Root [{}]: {}", r.label, r.path.display()));
     }
 
     // 已设置根目录：页面由协议按需生成，初始指纹在后台计算；
@@ -2398,7 +2398,7 @@ fn run() -> Result<()> {
     let start_url = APP_PAGE_URL.to_string();
 
     let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
-    log_startup_profile(startup_profile, startup_started, "事件循环创建完成");
+    log_startup_profile(startup_profile, startup_started, "event loop created");
     let proxy = event_loop.create_proxy();
     let menu_proxy = proxy.clone();
     MenuEvent::set_event_handler(Some(std::sync::Arc::new(move |event| {
@@ -2417,7 +2417,7 @@ fn run() -> Result<()> {
         .with_inner_size(LogicalSize::new(1280.0, 800.0))
         .with_min_inner_size(LogicalSize::new(1000.0, 600.0))
         .build(&event_loop)?;
-    log_startup_profile(startup_profile, startup_started, "主窗口创建完成");
+    log_startup_profile(startup_profile, startup_started, "main window created");
 
     let shared_cfg = Arc::new(Mutex::new(cfg.clone()));
     let active_reads = Arc::new(AtomicUsize::new(0));
@@ -2425,19 +2425,19 @@ fn run() -> Result<()> {
     // 收藏与最近浏览：保存在用户数据目录的 SQLite 数据库中，更新应用不会丢失
     let shared_store: SharedStore = Arc::new(Mutex::new(
         match store::default_path().and_then(|p| {
-            log(&format!("数据库: {}", p.display()));
+            log(&format!("Database: {}", p.display()));
             Store::open(&p)
         }) {
             Ok(s) => Some(s),
             Err(e) => {
                 log(&format!(
-                    "警告: 无法打开数据库，收藏与最近浏览本次不会保存: {e:#}"
+                    "Warning: failed to open database, favorites and recent items will not be saved: {e:#}"
                 ));
                 None
             }
         },
     ));
-    log_startup_profile(startup_profile, startup_started, "收藏数据库打开完成");
+    log_startup_profile(startup_profile, startup_started, "favorites database opened");
     let base = WebViewBuilder::new()
         .with_initialization_script(inject_js(cfg.lang))
         .with_navigation_handler(intercept(proxy.clone(), UserEvent::MainNav))
@@ -2459,7 +2459,7 @@ fn run() -> Result<()> {
         base.with_html(placeholder_html(cfg.lang))
     }
     .build(&window)?;
-    log_startup_profile(startup_profile, startup_started, "WebView 创建完成");
+    log_startup_profile(startup_profile, startup_started, "WebView created");
 
     if !root_set {
         // 事件循环启动后立即打开设置窗口，让用户选择根目录
@@ -2490,7 +2490,7 @@ fn run() -> Result<()> {
         startup_started,
         startup_profile,
     );
-    log_startup_profile(startup_profile, startup_started, "初始文件指纹已移至后台");
+    log_startup_profile(startup_profile, startup_started, "initial fingerprint moved to background");
 
     let update_cache_path = config::app_data_dir()?.join(docdesk::update::CACHE_FILE_NAME);
     let (update_tx, update_rx) = mpsc::channel::<Config>();
@@ -2529,7 +2529,7 @@ fn run() -> Result<()> {
         match event {
             Event::NewEvents(StartCause::Init) => {
                 if let Err(error) = ui.ensure_tray() {
-                    log(&format!("启动时创建系统托盘图标失败: {error:#}"));
+                    log(&format!("Failed to create system tray icon at startup: {error:#}"));
                 }
             }
             Event::WindowEvent {
@@ -2543,7 +2543,7 @@ fn run() -> Result<()> {
                     } else {
                         match ui.ensure_tray() {
                             Ok(()) => ui.hide_to_tray(target),
-                            Err(e) => log(&format!("无法切换到后台运行，主窗口保持打开: {e:#}")),
+                            Err(e) => log(&format!("Failed to switch to background mode, keeping main window open: {e:#}")),
                         }
                     }
                 } else if ui.settings.as_ref().map(|s| s.window.id()) == Some(window_id) {

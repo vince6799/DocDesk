@@ -93,9 +93,9 @@ pub fn write_html(cfg: &Config, snap: &Snapshot, generated: &str) -> Result<()> 
     ensure_output_dir(cfg)?;
     let tmp = cfg.output.with_extension("html.tmp");
     fs::write(&tmp, html.as_bytes())
-        .with_context(|| format!("写入临时文件失败 {}", tmp.display()))?;
+        .with_context(|| format!("Failed to write temporary file: {}", tmp.display()))?;
     fs::rename(&tmp, &cfg.output)
-        .with_context(|| format!("替换输出文件失败 {}", cfg.output.display()))?;
+        .with_context(|| format!("Failed to replace output file: {}", cfg.output.display()))?;
     Ok(())
 }
 

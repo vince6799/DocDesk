@@ -378,6 +378,474 @@ const STRINGS: &[(&str, [&str; 4])] = &[
         ],
     ),
     (
+        "save.err.badPathFormat",
+        [
+            "路径格式错误",
+            "路徑格式錯誤",
+            "Invalid path format",
+            "パスの形式が正しくありません",
+        ],
+    ),
+    (
+        "save.err.notInRoot",
+        [
+            "该文件不在索引根目录中",
+            "該檔案不在索引根目錄中",
+            "The file is not inside an indexed root folder",
+            "このファイルはインデックス対象ルートフォルダ内にありません",
+        ],
+    ),
+    (
+        "save.err.illegalPath",
+        [
+            "非法的文件路径",
+            "非法的檔案路徑",
+            "Invalid file path",
+            "無効なファイルパスです",
+        ],
+    ),
+    (
+        "save.err.unsupportedType",
+        [
+            "该类型的文件不支持保存",
+            "該類型的檔案不支援儲存",
+            "Saving this file type is not supported",
+            "この種類のファイルは保存に対応していません",
+        ],
+    ),
+    (
+        "save.err.unsupportedLineEnding",
+        [
+            "不支持的换行符格式",
+            "不支援的換行符號格式",
+            "Unsupported line ending format",
+            "サポートされていない改行コードです",
+        ],
+    ),
+    (
+        "save.err.statSource",
+        [
+            "无法检查源文件状态",
+            "無法檢查來源檔案狀態",
+            "Failed to inspect source file",
+            "元のファイル状態を確認できません",
+        ],
+    ),
+    (
+        "save.err.notAFile",
+        [
+            "目标路径不是文件：{0}",
+            "目標路徑不是檔案：{0}",
+            "Target path is not a file: {0}",
+            "対象パスはファイルではありません：{0}",
+        ],
+    ),
+    (
+        "save.err.resolveFile",
+        [
+            "无法解析文件路径",
+            "無法解析檔案路徑",
+            "Failed to resolve file path",
+            "ファイルパスを解決できません",
+        ],
+    ),
+    (
+        "save.err.outsideRoot",
+        [
+            "文件不在索引根目录内",
+            "檔案不在索引根目錄內",
+            "File is outside the indexed root folder",
+            "ファイルがインデックス対象ルートフォルダの外にあります",
+        ],
+    ),
+    (
+        "save.err.readSource",
+        [
+            "无法读取源文件",
+            "無法讀取來源檔案",
+            "Failed to read source file",
+            "元のファイルを読み込めません",
+        ],
+    ),
+    (
+        "save.err.resolveParent",
+        [
+            "无法解析文件父目录",
+            "無法解析檔案父目錄",
+            "Failed to resolve parent directory",
+            "親ディレクトリを解決できません",
+        ],
+    ),
+    (
+        "save.err.resolveFileName",
+        [
+            "无法解析文件名",
+            "無法解析檔案名稱",
+            "Failed to resolve file name",
+            "ファイル名を解決できません",
+        ],
+    ),
+    (
+        "save.err.recreateFile",
+        [
+            "无法重新创建文件：{0}",
+            "無法重新建立檔案：{0}",
+            "Failed to recreate file: {0}",
+            "ファイルを再作成できません：{0}",
+        ],
+    ),
+    (
+        "save.err.writeFile",
+        [
+            "写入失败：{0}",
+            "寫入失敗：{0}",
+            "Failed to write file: {0}",
+            "書き込みに失敗しました：{0}",
+        ],
+    ),
+    (
+        "save.err.resolveRoot",
+        [
+            "无法解析索引根目录",
+            "無法解析索引根目錄",
+            "Failed to resolve indexed root folder",
+            "インデックス対象ルートフォルダを解決できません",
+        ],
+    ),
+    (
+        "save.err.rootNotDir",
+        [
+            "索引根路径不是目录：{0}",
+            "索引根路徑不是目錄：{0}",
+            "Indexed root path is not a directory: {0}",
+            "インデックス対象ルートパスがディレクトリではありません：{0}",
+        ],
+    ),
+    (
+        "save.err.illegalParent",
+        [
+            "非法的父目录路径",
+            "非法的父目錄路徑",
+            "Invalid parent directory path",
+            "無効な親ディレクトリパスです",
+        ],
+    ),
+    (
+        "save.err.checkCreatedDir",
+        [
+            "无法检查新建目录：{0}",
+            "無法檢查新建目錄：{0}",
+            "Failed to inspect created directory: {0}",
+            "作成したディレクトリを確認できません：{0}",
+        ],
+    ),
+    (
+        "save.err.checkDir",
+        [
+            "无法检查目录：{0}",
+            "無法檢查目錄：{0}",
+            "Failed to inspect directory: {0}",
+            "ディレクトリを確認できません：{0}",
+        ],
+    ),
+    (
+        "save.err.createDirPath",
+        [
+            "无法创建目录：{0}",
+            "無法建立目錄：{0}",
+            "Failed to create directory: {0}",
+            "ディレクトリを作成できません：{0}",
+        ],
+    ),
+    (
+        "save.err.symlinkInPath",
+        [
+            "重建路径中包含符号链接：{0}",
+            "重建路徑中包含符號連結：{0}",
+            "Rebuild path contains a symbolic link: {0}",
+            "再構築パスにシンボリックリンクが含まれています：{0}",
+        ],
+    ),
+    (
+        "save.err.parentNotDir",
+        [
+            "父路径中的项目不是目录：{0}",
+            "父路徑中的項目不是目錄：{0}",
+            "Parent path item is not a directory: {0}",
+            "親パスの項目がディレクトリではありません：{0}",
+        ],
+    ),
+    (
+        "save.err.resolveParentDir",
+        [
+            "无法解析父目录：{0}",
+            "無法解析父目錄：{0}",
+            "Failed to resolve parent directory: {0}",
+            "親ディレクトリを解決できません：{0}",
+        ],
+    ),
+    (
+        "save.err.parentOutsideRoot",
+        [
+            "父目录不在索引根目录内：{0}",
+            "父目錄不在索引根目錄內：{0}",
+            "Parent directory is outside the indexed root folder: {0}",
+            "親ディレクトリがインデックス対象ルートフォルダの外にあります：{0}",
+        ],
+    ),
+    (
+        "op.err.locNotInRoot",
+        [
+            "该位置不在索引根目录中",
+            "該位置不在索引根目錄中",
+            "Location is not inside an indexed root folder",
+            "この場所はインデックス対象ルートフォルダ内にありません",
+        ],
+    ),
+    (
+        "op.err.illegalPath",
+        [
+            "非法的路径",
+            "非法的路徑",
+            "Invalid path",
+            "無効なパスです",
+        ],
+    ),
+    (
+        "op.err.pathOutsideRoot",
+        [
+            "路径不在索引根目录内",
+            "路徑不在索引根目錄內",
+            "Path is outside the indexed root folder",
+            "パスがインデックス対象ルートフォルダの外にあります",
+        ],
+    ),
+    (
+        "op.err.extNotAllowed",
+        [
+            "文件扩展名只能是索引设置中的类型",
+            "檔案副檔名只能是索引設定中的類型",
+            "File extension must be one of the indexed extensions in Settings",
+            "ファイル拡張子は設定で指定したインデックス対象のみ使用できます",
+        ],
+    ),
+    (
+        "op.err.invalidDirName",
+        [
+            "目录名不合法",
+            "目錄名稱不合法",
+            "Invalid folder name",
+            "フォルダ名が無効です",
+        ],
+    ),
+    (
+        "op.err.parentMissing",
+        [
+            "父目录不存在",
+            "父目錄不存在",
+            "Parent folder does not exist",
+            "親フォルダが存在しません",
+        ],
+    ),
+    (
+        "op.err.alreadyExists",
+        [
+            "同名文件或目录已存在",
+            "同名檔案或目錄已存在",
+            "A file or folder with the same name already exists",
+            "同名のファイルまたはフォルダが既に存在します",
+        ],
+    ),
+    (
+        "op.err.createDirFailed",
+        [
+            "创建目录失败：{0}",
+            "建立目錄失敗：{0}",
+            "Failed to create folder: {0}",
+            "フォルダの作成に失敗しました：{0}",
+        ],
+    ),
+    (
+        "op.err.invalidFileName",
+        [
+            "文件名不合法",
+            "檔案名稱不合法",
+            "Invalid file name",
+            "ファイル名が無効です",
+        ],
+    ),
+    (
+        "op.err.fileAlreadyExists",
+        [
+            "同名文件已存在",
+            "同名檔案已存在",
+            "A file with the same name already exists",
+            "同名のファイルが既に存在します",
+        ],
+    ),
+    (
+        "op.err.createFileFailed",
+        [
+            "新建文件失败：{0}",
+            "建立檔案失敗：{0}",
+            "Failed to create file: {0}",
+            "ファイルの作成に失敗しました：{0}",
+        ],
+    ),
+    (
+        "op.err.cannotDeleteRoot",
+        [
+            "根目录不能删除",
+            "根目錄不能刪除",
+            "Root folder cannot be deleted",
+            "ルートフォルダは削除できません",
+        ],
+    ),
+    (
+        "op.err.notFound",
+        [
+            "文件或目录不存在",
+            "檔案或目錄不存在",
+            "File or folder does not exist",
+            "ファイルまたはフォルダが存在しません",
+        ],
+    ),
+    (
+        "op.err.cannotDeleteSymlink",
+        [
+            "不能删除符号链接",
+            "不能刪除符號連結",
+            "Cannot delete symbolic links",
+            "シンボリックリンクは削除できません",
+        ],
+    ),
+    (
+        "op.err.deleteFailed",
+        [
+            "删除失败：{0}",
+            "刪除失敗：{0}",
+            "Failed to delete: {0}",
+            "削除に失敗しました：{0}",
+        ],
+    ),
+    (
+        "op.err.invalidName",
+        [
+            "名称不合法",
+            "名稱不合法",
+            "Invalid name",
+            "名前が無効です",
+        ],
+    ),
+    (
+        "op.err.cannotRenameRoot",
+        [
+            "根目录不能重命名",
+            "根目錄不能重新命名",
+            "Root folder cannot be renamed",
+            "ルートフォルダは名前を変更できません",
+        ],
+    ),
+    (
+        "op.err.cannotRenameSymlink",
+        [
+            "不能重命名符号链接",
+            "不能重新命名符號連結",
+            "Cannot rename symbolic links",
+            "シンボリックリンクの名前は変更できません",
+        ],
+    ),
+    (
+        "op.err.cannotDetermineParent",
+        [
+            "无法确定父目录",
+            "無法確定父目錄",
+            "Unable to determine parent folder",
+            "親フォルダを特定できません",
+        ],
+    ),
+    (
+        "op.err.renameFailed",
+        [
+            "重命名失败：{0}",
+            "重新命名失敗：{0}",
+            "Failed to rename: {0}",
+            "名前の変更に失敗しました：{0}",
+        ],
+    ),
+    (
+        "op.err.cannotMoveRoot",
+        [
+            "根目录不能移动",
+            "根目錄不能移動",
+            "Root folder cannot be moved",
+            "ルートフォルダは移動できません",
+        ],
+    ),
+    (
+        "op.err.destMissing",
+        [
+            "目标目录不存在",
+            "目標目錄不存在",
+            "Destination folder does not exist",
+            "移動先フォルダが存在しません",
+        ],
+    ),
+    (
+        "op.err.sourceMissing",
+        [
+            "源文件或目录不存在",
+            "來源檔案或目錄不存在",
+            "Source file or folder does not exist",
+            "元のファイルまたはフォルダが存在しません",
+        ],
+    ),
+    (
+        "op.err.cannotMoveSymlink",
+        [
+            "不能移动符号链接",
+            "不能移動符號連結",
+            "Cannot move symbolic links",
+            "シンボリックリンクは移動できません",
+        ],
+    ),
+    (
+        "op.err.cannotDetermineName",
+        [
+            "无法确定名称",
+            "無法確定名稱",
+            "Unable to determine name",
+            "名前を特定できません",
+        ],
+    ),
+    (
+        "op.err.cannotMoveIntoSelf",
+        [
+            "不能把目录移动到它自己的内部",
+            "不能把目錄移動到它自己的內部",
+            "Cannot move a folder into itself",
+            "フォルダを自分自身の内部に移動できません",
+        ],
+    ),
+    (
+        "op.err.destAlreadyExists",
+        [
+            "目标位置已有同名文件或目录",
+            "目標位置已有同名檔案或目錄",
+            "A file or folder with the same name already exists at the destination",
+            "移動先に同名のファイルまたはフォルダが既に存在します",
+        ],
+    ),
+    (
+        "op.err.moveFailed",
+        [
+            "移动失败（跨磁盘的移动不支持）：{0}",
+            "移動失敗（不支援跨磁碟移動）：{0}",
+            "Failed to move (cross-device move is not supported): {0}",
+            "移動に失敗しました（異なるディスク間の移動は未対応です）：{0}",
+        ],
+    ),
+    (
         "save.deleted.title",
         [
             "源文件已不存在",

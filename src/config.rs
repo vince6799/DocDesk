@@ -383,7 +383,7 @@ pub fn system_log_dir() -> Result<PathBuf> {
     let dir = dirs::data_local_dir().map(|d| d.join("DocDesk").join("logs"));
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     let dir = dirs::state_dir().map(|d| d.join("docdesk"));
-    dir.context("无法确定系统日志目录")
+    dir.context("Unable to determine system log directory")
 }
 
 /// 日志目录设置中表示「系统默认」的取值（配置文件 log-dir 与设置表单共用）
@@ -479,7 +479,7 @@ pub fn exe_dir() -> PathBuf {
 }
 
 fn absolute(p: PathBuf) -> Result<PathBuf> {
-    std::path::absolute(&p).with_context(|| format!("无法解析路径 {}", p.display()))
+    std::path::absolute(&p).with_context(|| format!("Failed to resolve path: {}", p.display()))
 }
 
 /// 应用数据目录名（更名前为 "Doc Reader"，见 `migrate_legacy_data`）
@@ -492,7 +492,7 @@ const LEGACY_DIR_NAME: &str = "Doc Reader";
 pub fn app_data_dir() -> Result<PathBuf> {
     dirs::data_dir()
         .map(|d| d.join(APP_DIR_NAME))
-        .context("无法确定系统用户数据目录")
+        .context("Unable to determine system user data directory")
 }
 
 /// 从更名前的数据目录（Doc Reader）迁移：仅当新目录不存在、旧目录存在时复制一次。
@@ -504,7 +504,7 @@ pub fn migrate_legacy_data() -> Result<bool> {
     }
     let old = dirs::data_dir()
         .map(|d| d.join(LEGACY_DIR_NAME))
-        .context("无法确定系统用户数据目录")?;
+        .context("Unable to determine system user data directory")?;
     if !old.is_dir() {
         return Ok(false);
     }
@@ -514,8 +514,8 @@ pub fn migrate_legacy_data() -> Result<bool> {
 
 /// 递归复制目录（包括 SQLite 的 -wal / -shm 文件，保证数据库内容完整）
 fn copy_dir_all(src: &Path, dst: &Path) -> Result<()> {
-    fs::create_dir_all(dst).with_context(|| format!("无法创建目录 {}", dst.display()))?;
-    for entry in fs::read_dir(src).with_context(|| format!("无法读取目录 {}", src.display()))?
+    fs::create_dir_all(dst).with_context(|| format!("Failed to create directory: {}", dst.display()))?;
+    for entry in fs::read_dir(src).with_context(|| format!("Failed to read directory: {}", src.display()))?
     {
         let entry = entry?;
         let from = entry.path();
@@ -523,7 +523,7 @@ fn copy_dir_all(src: &Path, dst: &Path) -> Result<()> {
         if entry.file_type()?.is_dir() {
             copy_dir_all(&from, &to)?;
         } else {
-            fs::copy(&from, &to).with_context(|| format!("复制失败 {}", from.display()))?;
+            fs::copy(&from, &to).with_context(|| format!("Failed to copy: {}", from.display()))?;
         }
     }
     Ok(())
@@ -556,10 +556,10 @@ pub fn persist_language(path: &Path, lang: i18n::Lang) -> Result<()> {
     }
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)
-            .with_context(|| format!("无法创建配置目录 {}", parent.display()))?;
+            .with_context(|| format!("Failed to create config directory: {}", parent.display()))?;
     }
     fs::write(path, lines.join("\n") + "\n")
-        .with_context(|| format!("写入配置文件失败 {}", path.display()))
+        .with_context(|| format!("Failed to write config file: {}", path.display()))
 }
 
 /// 合并 默认值 < 配置文件 < 命令行参数，并做校验（配置文件默认位于可执行文件同目录）
@@ -581,9 +581,9 @@ pub fn resolve_with(cli: Cli, default_config: Option<PathBuf>) -> Result<Config>
     let (file, cfg_dir) = match &cfg_path {
         Some(p) => {
             let text = fs::read_to_string(p)
-                .with_context(|| format!("无法读取配置文件 {}", p.display()))?;
+                .with_context(|| format!("Failed to read config file: {}", p.display()))?;
             let file: FileConfig = toml::from_str(&text)
-                .with_context(|| format!("配置文件格式错误 {}", p.display()))?;
+                .with_context(|| format!("Invalid config file format: {}", p.display()))?;
             let dir = p
                 .parent()
                 .map(Path::to_path_buf)
@@ -821,12 +821,12 @@ impl Config {
             close_behavior: Some(self.close_behavior),
             check_updates: Some(self.check_updates),
         };
-        let text = toml::to_string_pretty(&file).context("序列化配置失败")?;
+        let text = toml::to_string_pretty(&file).context("Failed to serialize config")?;
         if let Some(parent) = self.config_path.parent() {
             fs::create_dir_all(parent).ok();
         }
         fs::write(&self.config_path, text)
-            .with_context(|| format!("写入配置文件失败 {}", self.config_path.display()))?;
+            .with_context(|| format!("Failed to write config file: {}", self.config_path.display()))?;
         Ok(())
     }
 }

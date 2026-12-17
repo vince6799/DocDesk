@@ -55,7 +55,7 @@ pub fn check_for_update(current: &str, cache_path: &Path, force: bool) -> Result
             .is_some_and(|at| now.saturating_sub(at) < CHECK_INTERVAL.as_secs())
     {
         let age = now.saturating_sub(cache.checked_at.unwrap_or(now));
-        crate::log(&format!("检查更新：使用缓存结果（{age} 秒前检查过）"));
+        crate::log(&format!("Update check: using cached result ({age}s ago)"));
         return cached_outcome(current, &cache).map_or(Ok(CheckOutcome::UpToDate), Ok);
     }
 
@@ -73,8 +73,8 @@ pub fn check_for_update(current: &str, cache_path: &Path, force: bool) -> Result
     }
 
     crate::log(&format!(
-        "检查更新：请求 {RELEASE_API}（当前 {current}，强制 {force}，ETag {}）",
-        if cache.etag.is_some() { "有" } else { "无" }
+        "Update check: requesting {RELEASE_API} (current {current}, force {force}, ETag {})",
+        if cache.etag.is_some() { "present" } else { "none" }
     ));
     let response = match request.call() {
         Ok(response) => response,
@@ -87,12 +87,12 @@ pub fn check_for_update(current: &str, cache_path: &Path, force: bool) -> Result
         Err(ureq::Error::Status(code, response)) => {
             let headers = remote_headers(&response);
             let body = response.into_string().unwrap_or_default();
-            log_failure("远端返回错误状态", &format!("HTTP {code}{headers}"), &body);
-            bail!("查询 GitHub 最新版本失败：HTTP {code}");
+            log_failure("remote error status", &format!("HTTP {code}{headers}"), &body);
+            bail!("Failed to query latest GitHub release: HTTP {code}");
         }
         Err(error) => {
-            log_failure("网络请求失败", &error.to_string(), "");
-            return Err(error).context("查询 GitHub 最新版本失败");
+            log_failure("network request failed", &error.to_string(), "");
+            return Err(error).context("Failed to query latest GitHub release");
         }
     };
 
@@ -101,20 +101,20 @@ pub fn check_for_update(current: &str, cache_path: &Path, force: bool) -> Result
     let headers = remote_headers(&response);
     let body = response
         .into_string()
-        .context("读取 GitHub Releases 响应失败")?;
+        .context("Failed to read GitHub Releases response")?;
     if status != 200 {
         log_failure(
-            "远端返回非 200 响应",
+            "non-200 response from remote",
             &format!("HTTP {status}{headers}"),
             &body,
         );
-        bail!("GitHub Releases API 返回 HTTP {status}");
+        bail!("GitHub Releases API returned HTTP {status}");
     }
     let release: GithubRelease = match serde_json::from_str(&body) {
         Ok(release) => release,
         Err(error) => {
-            log_failure("解析响应失败", &format!("{error}{headers}"), &body);
-            return Err(error).context("解析 GitHub Releases 响应失败");
+            log_failure("response parse failed", &format!("{error}{headers}"), &body);
+            return Err(error).context("Failed to parse GitHub Releases response");
         }
     };
     let version = release
@@ -125,16 +125,16 @@ pub fn check_for_update(current: &str, cache_path: &Path, force: bool) -> Result
         Ok(latest) => latest,
         Err(error) => {
             log_failure(
-                "Release 标签不是有效的 SemVer 版本",
+                "release tag is not a valid SemVer version",
                 &release.tag_name,
                 &body,
             );
-            return Err(error).context("Release 标签不是有效的 SemVer 版本");
+            return Err(error).context("Release tag is not a valid SemVer version");
         }
     };
-    let current = Version::parse(current).context("当前程序版本不是有效的 SemVer 版本")?;
+    let current = Version::parse(current).context("Current app version is not a valid SemVer version")?;
     if !latest.pre.is_empty() {
-        bail!("忽略预发布版本 {}", release.tag_name);
+        bail!("Ignoring pre-release version {}", release.tag_name);
     }
     validate_release_url(&release.html_url)?;
 
@@ -145,11 +145,11 @@ pub fn check_for_update(current: &str, cache_path: &Path, force: bool) -> Result
     save_cache(cache_path, &cache);
 
     crate::log(&format!(
-        "检查更新完成：当前 {current}，最新 {latest}，{}",
+        "Update check complete: current {current}, latest {latest}, {}",
         if latest > current {
-            "有新版本"
+            "update available"
         } else {
-            "已是最新"
+            "up to date"
         }
     ));
     if latest > current {
@@ -169,17 +169,17 @@ const LOG_BODY_LIMIT: usize = 2000;
 fn log_failure(stage: &str, detail: &str, body: &str) {
     let shown: String = body.chars().take(LOG_BODY_LIMIT).collect();
     let more = if body.chars().count() > LOG_BODY_LIMIT {
-        "…（已截断）"
+        "... (truncated)"
     } else {
         ""
     };
     let body_text = if body.is_empty() {
-        "<空>".to_string()
+        "<empty>".to_string()
     } else {
         format!("{shown}{more}")
     };
     crate::log(&format!(
-        "检查更新失败（{stage}）: {detail}\n远端响应正文: {body_text}"
+        "Update check failed ({stage}): {detail}\nRemote response body: {body_text}"
     ));
 }
 
@@ -198,7 +198,7 @@ fn remote_headers(response: &ureq::Response) -> String {
     if parts.is_empty() {
         String::new()
     } else {
-        format!("，响应头: {}", parts.join("; "))
+        format!(", headers: {}", parts.join("; "))
     }
 }
 
@@ -219,12 +219,12 @@ fn cached_outcome(current: &str, cache: &CheckCache) -> Option<CheckOutcome> {
 }
 
 fn validate_release_url(value: &str) -> Result<()> {
-    let url = Url::parse(value).context("Release 页面 URL 无效")?;
+    let url = Url::parse(value).context("Invalid release page URL")?;
     if url.scheme() != "https"
         || url.host_str() != Some("github.com")
         || !url.path().starts_with("/vince6799/DocDesk/releases/tag/")
     {
-        bail!("Release 页面 URL 不属于 DocDesk GitHub 仓库");
+        bail!("Release page URL does not belong to the DocDesk GitHub repository");
     }
     Ok(())
 }
@@ -240,14 +240,14 @@ fn save_cache(path: &Path, cache: &CheckCache) {
     let result = (|| -> Result<()> {
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)
-                .with_context(|| format!("创建更新缓存目录失败：{}", parent.display()))?;
+                .with_context(|| format!("Failed to create update cache directory: {}", parent.display()))?;
         }
-        let text = serde_json::to_vec(cache).context("序列化更新缓存失败")?;
-        fs::write(path, text).with_context(|| format!("写入更新缓存失败：{}", path.display()))?;
+        let text = serde_json::to_vec(cache).context("Failed to serialize update cache")?;
+        fs::write(path, text).with_context(|| format!("Failed to write update cache: {}", path.display()))?;
         Ok(())
     })();
     if let Err(error) = result {
-        crate::log(&format!("保存自动更新缓存失败: {error:#}"));
+        crate::log(&format!("Failed to save update cache: {error:#}"));
     }
 }
 

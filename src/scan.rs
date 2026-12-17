@@ -301,7 +301,7 @@ impl Scanner<'_> {
         let mut entries: Vec<fs::DirEntry> = match fs::read_dir(path) {
             Ok(rd) => rd.filter_map(|e| e.ok()).collect(),
             Err(e) => {
-                crate::log(&format!("无法读取目录 {}: {e}", path.display()));
+                crate::log(&format!("Failed to read directory {}: {e}", path.display()));
                 Vec::new()
             }
         };
@@ -385,7 +385,7 @@ impl Scanner<'_> {
         let data = match fs::read(path) {
             Ok(d) => d,
             Err(e) => {
-                crate::log(&format!("读取文件失败 {}: {e}", path.display()));
+                crate::log(&format!("Failed to read file {}: {e}", path.display()));
                 node.note = Some(crate::i18n::trf(
                     self.cfg.lang,
                     "note.readFail",
@@ -475,7 +475,7 @@ pub fn full_scan(cfg: &Config) -> Result<Snapshot> {
 pub fn fingerprint(cfg: &Config) -> Result<u64> {
     let cancelled = AtomicBool::new(false);
     let active_reads = AtomicUsize::new(0);
-    fingerprint_cancellable(cfg, &cancelled, &active_reads, |_| {})?.context("文件指纹扫描意外中断")
+    fingerprint_cancellable(cfg, &cancelled, &active_reads, |_| {})?.context("Fingerprint scan interrupted unexpectedly")
 }
 
 /// 计算轻量指纹；取消时返回 `None`，供 GUI 在配置更改时丢弃过期扫描。
@@ -546,7 +546,7 @@ pub fn fingerprint_cancellable(
 pub fn ensure_output_dir(cfg: &Config) -> Result<()> {
     if let Some(parent) = cfg.output.parent() {
         fs::create_dir_all(parent)
-            .with_context(|| format!("无法创建输出目录 {}", parent.display()))?;
+            .with_context(|| format!("Failed to create output directory: {}", parent.display()))?;
     }
     Ok(())
 }
@@ -580,7 +580,7 @@ pub fn list_children(cfg: &Config, rel: &str) -> Result<Vec<Node>> {
     let dir = resolve_rel(cfg, rel).ok_or_else(|| anyhow!("无效的目录路径"))?;
     ensure!(dir.is_dir(), "不是目录");
     let mut entries: Vec<fs::DirEntry> = fs::read_dir(&dir)
-        .with_context(|| format!("无法读取目录 {}", dir.display()))?
+        .with_context(|| format!("Failed to read directory: {}", dir.display()))?
         .filter_map(|e| e.ok())
         .collect();
     entries.sort_by_cached_key(|e| {
@@ -659,7 +659,7 @@ pub fn shallow_tree(cfg: &Config) -> Node {
         root.children = match list_children(cfg, &root.path) {
             Ok(children) => children,
             Err(e) => {
-                crate::log(&format!("读取根目录失败: {e:#}"));
+                crate::log(&format!("Failed to read root directory: {e:#}"));
                 Vec::new()
             }
         };

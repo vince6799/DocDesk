@@ -6,7 +6,7 @@ use std::fs;
 use std::io::Write;
 use std::path::{Component, Path, PathBuf};
 
-use anyhow::{Context, Result, anyhow, bail};
+use anyhow::{Context, Result};
 use encoding_rs::{Encoding, UTF_8, UTF_16BE, UTF_16LE};
 
 use crate::config::{RootDir, ext_matches};
@@ -73,6 +73,49 @@ impl std::fmt::Display for SourceFileAlreadyExists {
 }
 
 impl std::error::Error for SourceFileAlreadyExists {}
+
+/// User-facing error carrying both a localized message (for UI) and an English message (for logs).
+#[derive(Debug)]
+pub struct LocalizedError {
+    pub ui: String,
+    pub log: String,
+}
+
+impl std::fmt::Display for LocalizedError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.ui)
+    }
+}
+
+impl std::error::Error for LocalizedError {}
+
+/// Extracts the English log message from an error returned by `save`, falling back to `{err:#}`.
+pub fn log_message(err: &anyhow::Error) -> String {
+    err.downcast_ref::<LocalizedError>()
+        .map(|e| e.log.clone())
+        .unwrap_or_else(|| format!("{err:#}"))
+}
+
+fn loc_err(lang: Lang, key: &str) -> anyhow::Error {
+    anyhow::Error::new(LocalizedError {
+        ui: i18n::tr(lang, key).to_string(),
+        log: i18n::tr(Lang::En, key).to_string(),
+    })
+}
+
+fn loc_errf(lang: Lang, key: &str, args: &[&str]) -> anyhow::Error {
+    anyhow::Error::new(LocalizedError {
+        ui: i18n::trf(lang, key, args),
+        log: i18n::trf(Lang::En, key, args),
+    })
+}
+
+fn wrap_err(lang: Lang, key: &str, arg: &str, cause: impl std::fmt::Display) -> anyhow::Error {
+    anyhow::Error::new(LocalizedError {
+        ui: format!("{}: {cause}", i18n::trf(lang, key, &[arg])),
+        log: format!("{}: {cause}", i18n::trf(Lang::En, key, &[arg])),
+    })
+}
 
 /// UI save request entry point. Re-creation is allowed only after explicit user confirmation.
 #[allow(clippy::too_many_arguments)]
@@ -192,11 +235,13 @@ fn write_document_with_policy(
     recreate_missing: bool,
     create_missing_parents: bool,
 ) -> Result<(PathBuf, u64)> {
-    let (label, rel) = logical.split_once('/').context("路径格式错误")?;
+    let (label, rel) = logical
+        .split_once('/')
+        .ok_or_else(|| loc_err(lang, "save.err.badPathFormat"))?;
     let root = roots
         .iter()
         .find(|r| r.label == label)
-        .context("该文件不在索引根目录中")?;
+        .ok_or_else(|| loc_err(lang, "save.err.notInRoot"))?;
 
     // 相对路径只能是普通的目录名，不允许 .. 或绝对路径
     let rel_path = Path::new(rel);
@@ -205,7 +250,7 @@ fn write_document_with_policy(
             .components()
             .all(|c| matches!(c, Component::Normal(_)))
     {
-        bail!("非法的文件路径");
+        return Err(loc_err(lang, "save.err.illegalPath"));
     }
     let name = rel_path
         .file_name()
@@ -216,17 +261,17 @@ fn write_document_with_policy(
         .map(|(_, e)| e.to_ascii_lowercase())
         .unwrap_or_default();
     if (!encoding_only && !EDITABLE.contains(&ext.as_str())) || !ext_matches(extensions, &name) {
-        bail!("该类型的文件不支持保存");
+        return Err(loc_err(lang, "save.err.unsupportedType"));
     }
     if !matches!(line_ending, "LF" | "CRLF" | "CR" | "Mixed") {
-        bail!("不支持的换行符格式");
+        return Err(loc_err(lang, "save.err.unsupportedLineEnding"));
     }
 
     let target = root.path.join(rel_path);
     let target_missing = match fs::symlink_metadata(&target) {
         Ok(_) => false,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => true,
-        Err(error) => return Err(error).context("无法检查源文件状态"),
+        Err(error) => return Err(loc_err(lang, "save.err.statSource")).context(error),
     };
     if recreate_missing && !target_missing {
         return Err(SourceFileAlreadyExists.into());
@@ -234,12 +279,12 @@ fn write_document_with_policy(
 
     // 重建文件前逐级检查父目录。缺失目录只有在单独确认后才创建，且不跟随
     // 目录符号链接，避免路径检查与实际写入落到索引根目录之外。
-    let canon_root = canonical_index_root(&root.path)?;
+    let canon_root = canonical_index_root(&root.path, lang)?;
     let create_parent_dirs = recreate_missing && create_missing_parents;
     let relative_parent = rel_path.parent().unwrap_or_else(|| Path::new(""));
     let mut resolved_parent = None;
     let canon = if target_missing {
-        match resolve_parent_directories(&canon_root, relative_parent, false) {
+        match resolve_parent_directories(&canon_root, relative_parent, false, lang) {
             Ok(parent) => resolved_parent = Some(parent),
             Err(error)
                 if create_parent_dirs && error.downcast_ref::<SourceParentMissing>().is_some() => {}
@@ -251,18 +296,21 @@ fn write_document_with_policy(
         None
     } else {
         if !target.is_file() {
-            bail!("目标路径不是文件：{logical}");
+            return Err(loc_errf(lang, "save.err.notAFile", &[logical]));
         }
-        let canon = fs::canonicalize(&target).context("无法解析文件路径")?;
+        let canon = fs::canonicalize(&target).map_err(|_| loc_err(lang, "save.err.resolveFile"))?;
         if !canon.starts_with(&canon_root) {
-            bail!("文件不在索引根目录内");
+            return Err(loc_err(lang, "save.err.outsideRoot"));
         }
         Some(canon)
     };
     let original = if !target_missing
         && (encoding_only && !EDITABLE.contains(&ext.as_str()) || line_ending == "Mixed")
     {
-        Some(fs::read(canon.as_deref().context("无法解析文件路径")?).context("无法读取源文件")?)
+        let p = canon
+            .as_deref()
+            .ok_or_else(|| loc_err(lang, "save.err.resolveFile"))?;
+        Some(fs::read(p).map_err(|_| loc_err(lang, "save.err.readSource"))?)
     } else {
         None
     };
@@ -270,11 +318,13 @@ fn write_document_with_policy(
         && !target_missing
         && !EDITABLE.contains(&ext.as_str())
         && !crate::scan::decoded_text_matches_ignoring_line_endings(
-            original.as_deref().context("无法读取源文件")?,
+            original
+                .as_deref()
+                .ok_or_else(|| loc_err(lang, "save.err.readSource"))?,
             content,
         )
     {
-        bail!("{}", i18n::tr(lang, "save.encodingSourceChanged"));
+        return Err(loc_err(lang, "save.encodingSourceChanged"));
     }
 
     let encoded_text = if line_ending == "Mixed" {
@@ -284,19 +334,15 @@ fn write_document_with_policy(
         convert_line_endings(content, line_ending)
     };
 
-    let encoding = Encoding::for_label(encoding_name.as_bytes()).ok_or_else(|| {
-        anyhow!(i18n::trf(
-            lang,
-            "save.encodingUnsupported",
-            &[encoding_name]
-        ))
-    })?;
+    let encoding = Encoding::for_label(encoding_name.as_bytes())
+        .ok_or_else(|| loc_errf(lang, "save.encodingUnsupported", &[encoding_name]))?;
     let (encoded, _, had_errors) = encoding.encode(&encoded_text);
     if had_errors {
-        bail!(
-            "{}",
-            i18n::trf(lang, "save.encodingUnrepresentable", &[encoding_name])
-        );
+        return Err(loc_errf(
+            lang,
+            "save.encodingUnrepresentable",
+            &[encoding_name],
+        ));
     }
     let bom_bytes: &[u8] = if !bom {
         &[]
@@ -307,7 +353,7 @@ fn write_document_with_policy(
     } else if encoding == UTF_16BE {
         b"\xFE\xFF"
     } else {
-        bail!("{}", i18n::tr(lang, "save.encodingBomUnsupported"));
+        return Err(loc_err(lang, "save.encodingBomUnsupported"));
     };
     let mut bytes = Vec::with_capacity(bom_bytes.len() + encoded.len());
     bytes.extend_from_slice(bom_bytes);
@@ -317,7 +363,7 @@ fn write_document_with_policy(
         && (encoding == UTF_16LE || encoding == UTF_16BE)
         && !crate::scan::reliably_decodes_as_bomless_utf16(&bytes, encoding.name())
     {
-        bail!("{}", i18n::tr(lang, "save.encodingBomRequired"));
+        return Err(loc_err(lang, "save.encodingBomRequired"));
     }
 
     let size = bytes.len() as u64;
@@ -325,11 +371,15 @@ fn write_document_with_policy(
         Some(path) => path,
         None => {
             let parent = if create_parent_dirs {
-                resolve_parent_directories(&canon_root, relative_parent, true)?
+                resolve_parent_directories(&canon_root, relative_parent, true, lang)?
             } else {
-                resolved_parent.context("无法解析文件父目录")?
+                resolved_parent.ok_or_else(|| loc_err(lang, "save.err.resolveParent"))?
             };
-            parent.join(target.file_name().context("无法解析文件名")?)
+            parent.join(
+                target
+                    .file_name()
+                    .ok_or_else(|| loc_err(lang, "save.err.resolveFileName"))?,
+            )
         }
     };
     if recreate_missing {
@@ -341,28 +391,32 @@ fn write_document_with_policy(
                 if error.kind() == std::io::ErrorKind::AlreadyExists {
                     anyhow::Error::new(SourceFileAlreadyExists)
                 } else {
-                    anyhow::Error::new(error)
+                    wrap_err(lang, "save.err.recreateFile", &canon.display().to_string(), error)
                 }
-            })
-            .with_context(|| format!("无法重新创建文件：{}", canon.display()))?;
+            })?;
         file.write_all(&bytes)
-            .with_context(|| format!("写入失败：{}", canon.display()))?;
+            .map_err(|e| wrap_err(lang, "save.err.writeFile", &canon.display().to_string(), e))?;
     } else {
-        fs::write(&canon, bytes).with_context(|| format!("写入失败：{}", canon.display()))?;
+        fs::write(&canon, bytes)
+            .map_err(|e| wrap_err(lang, "save.err.writeFile", &canon.display().to_string(), e))?;
     }
     Ok((canon, size))
 }
 
-fn canonical_index_root(root: &Path) -> Result<PathBuf> {
+fn canonical_index_root(root: &Path, lang: Lang) -> Result<PathBuf> {
     let canonical = match fs::canonicalize(root) {
         Ok(path) => path,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             return Err(SourceRootMissing.into());
         }
-        Err(error) => return Err(error).context("无法解析索引根目录"),
+        Err(_) => return Err(loc_err(lang, "save.err.resolveRoot")),
     };
     if !canonical.is_dir() {
-        bail!("索引根路径不是目录：{}", root.display());
+        return Err(loc_errf(
+            lang,
+            "save.err.rootNotDir",
+            &[&root.display().to_string()],
+        ));
     }
     Ok(canonical)
 }
@@ -371,11 +425,12 @@ fn resolve_parent_directories(
     canonical_root: &Path,
     relative_parent: &Path,
     create_missing: bool,
+    lang: Lang,
 ) -> Result<PathBuf> {
     let mut current = canonical_root.to_path_buf();
     for component in relative_parent.components() {
         let Component::Normal(name) = component else {
-            bail!("非法的父目录路径");
+            return Err(loc_err(lang, "save.err.illegalParent"));
         };
         current.push(name);
 
@@ -383,15 +438,26 @@ fn resolve_parent_directories(
             Ok(metadata) => metadata,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound && create_missing => {
                 match fs::create_dir(&current) {
-                    Ok(()) => fs::symlink_metadata(&current)
-                        .with_context(|| format!("无法检查新建目录：{}", current.display()))?,
+                    Ok(()) => fs::symlink_metadata(&current).map_err(|e| {
+                        wrap_err(
+                            lang,
+                            "save.err.checkCreatedDir",
+                            &current.display().to_string(),
+                            e,
+                        )
+                    })?,
                     Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
-                        fs::symlink_metadata(&current)
-                            .with_context(|| format!("无法检查目录：{}", current.display()))?
+                        fs::symlink_metadata(&current).map_err(|e| {
+                            wrap_err(lang, "save.err.checkDir", &current.display().to_string(), e)
+                        })?
                     }
                     Err(error) => {
-                        return Err(error)
-                            .with_context(|| format!("无法创建目录：{}", current.display()));
+                        return Err(wrap_err(
+                            lang,
+                            "save.err.createDirPath",
+                            &current.display().to_string(),
+                            error,
+                        ));
                     }
                 }
             }
@@ -399,20 +465,43 @@ fn resolve_parent_directories(
                 return Err(SourceParentMissing { path: current }.into());
             }
             Err(error) => {
-                return Err(error).with_context(|| format!("无法检查目录：{}", current.display()));
+                return Err(wrap_err(
+                    lang,
+                    "save.err.checkDir",
+                    &current.display().to_string(),
+                    error,
+                ));
             }
         };
 
         if metadata.file_type().is_symlink() {
-            bail!("重建路径中包含符号链接：{}", current.display());
+            return Err(loc_errf(
+                lang,
+                "save.err.symlinkInPath",
+                &[&current.display().to_string()],
+            ));
         }
         if !metadata.is_dir() {
-            bail!("父路径中的项目不是目录：{}", current.display());
+            return Err(loc_errf(
+                lang,
+                "save.err.parentNotDir",
+                &[&current.display().to_string()],
+            ));
         }
-        let canonical = fs::canonicalize(&current)
-            .with_context(|| format!("无法解析父目录：{}", current.display()))?;
+        let canonical = fs::canonicalize(&current).map_err(|e| {
+            wrap_err(
+                lang,
+                "save.err.resolveParentDir",
+                &current.display().to_string(),
+                e,
+            )
+        })?;
         if !canonical.starts_with(canonical_root) {
-            bail!("父目录不在索引根目录内：{}", current.display());
+            return Err(loc_errf(
+                lang,
+                "save.err.parentOutsideRoot",
+                &[&current.display().to_string()],
+            ));
         }
         current = canonical;
     }
@@ -591,7 +680,7 @@ pub fn valid_name(name: &str) -> bool {
 }
 
 /// 解析路径键为绝对路径；拒绝 .. 与绝对路径，并确认位于根目录内（含符号链接的情况）
-fn resolve(roots: &[RootDir], logical: &str) -> Result<(RootDir, PathBuf, String)> {
+fn resolve(roots: &[RootDir], logical: &str, lang: Lang) -> Result<(RootDir, PathBuf, String)> {
     let (label, rel) = match logical.split_once('/') {
         Some((l, r)) => (l, r),
         None => (logical, ""),
@@ -600,21 +689,22 @@ fn resolve(roots: &[RootDir], logical: &str) -> Result<(RootDir, PathBuf, String
         .iter()
         .find(|r| r.label == label)
         .cloned()
-        .context("该位置不在索引根目录中")?;
+        .ok_or_else(|| loc_err(lang, "op.err.locNotInRoot"))?;
     let rel_path = Path::new(rel);
     if !rel_path
         .components()
         .all(|c| matches!(c, Component::Normal(_)))
     {
-        bail!("非法的路径");
+        return Err(loc_err(lang, "op.err.illegalPath"));
     }
     let abs = root.path.join(rel_path);
-    let canon_root = fs::canonicalize(&root.path).context("无法解析根目录")?;
+    let canon_root = fs::canonicalize(&root.path)
+        .map_err(|_| loc_err(lang, "save.err.resolveRoot"))?;
     // 已存在的路径必须规范化后仍在根目录内
     if let Ok(canon) = fs::canonicalize(&abs)
         && !canon.starts_with(&canon_root)
     {
-        bail!("路径不在索引根目录内");
+        return Err(loc_err(lang, "op.err.pathOutsideRoot"));
     }
     Ok((root, abs, rel.to_string()))
 }
@@ -624,9 +714,9 @@ fn is_real_dir(p: &Path) -> bool {
     fs::symlink_metadata(p).map(|m| m.is_dir()).unwrap_or(false)
 }
 
-fn check_file_ext(extensions: &HashSet<String>, name: &str) -> Result<()> {
+fn check_file_ext(extensions: &HashSet<String>, name: &str, lang: Lang) -> Result<()> {
     if !ext_matches(extensions, name) {
-        bail!("文件扩展名只能是索引设置中的类型");
+        return Err(loc_err(lang, "op.err.extNotAllowed"));
     }
     Ok(())
 }
@@ -640,19 +730,20 @@ fn join_logical(parent: &str, name: &str) -> String {
 }
 
 /// 在 parent 目录下新建子目录
-pub fn create_dir(roots: &[RootDir], parent: &str, name: &str) -> Result<String> {
+pub fn create_dir(roots: &[RootDir], parent: &str, name: &str, lang: Lang) -> Result<String> {
     if !valid_name(name) {
-        bail!("目录名不合法");
+        return Err(loc_err(lang, "op.err.invalidDirName"));
     }
-    let (_root, abs, _) = resolve(roots, parent)?;
+    let (_root, abs, _) = resolve(roots, parent, lang)?;
     if !is_real_dir(&abs) {
-        bail!("父目录不存在");
+        return Err(loc_err(lang, "op.err.parentMissing"));
     }
     let target = abs.join(name);
     if fs::symlink_metadata(&target).is_ok() {
-        bail!("同名文件或目录已存在");
+        return Err(loc_err(lang, "op.err.alreadyExists"));
     }
-    fs::create_dir(&target).with_context(|| format!("创建目录失败：{}", target.display()))?;
+    fs::create_dir(&target)
+        .map_err(|e| wrap_err(lang, "op.err.createDirFailed", &target.display().to_string(), e))?;
     Ok(join_logical(parent, name))
 }
 
@@ -662,14 +753,15 @@ pub fn create_file(
     extensions: &HashSet<String>,
     parent: &str,
     name: &str,
+    lang: Lang,
 ) -> Result<String> {
     if !valid_name(name) {
-        bail!("文件名不合法");
+        return Err(loc_err(lang, "op.err.invalidFileName"));
     }
-    check_file_ext(extensions, name)?;
-    let (_root, abs, _) = resolve(roots, parent)?;
+    check_file_ext(extensions, name, lang)?;
+    let (_root, abs, _) = resolve(roots, parent, lang)?;
     if !is_real_dir(&abs) {
-        bail!("父目录不存在");
+        return Err(loc_err(lang, "op.err.parentMissing"));
     }
     let target = abs.join(name);
     fs::OpenOptions::new()
@@ -677,26 +769,29 @@ pub fn create_file(
         .create_new(true)
         .open(&target)
         .map_err(|e| match e.kind() {
-            std::io::ErrorKind::AlreadyExists => anyhow::anyhow!("同名文件已存在"),
-            _ => anyhow::anyhow!("新建文件失败：{e}"),
+            std::io::ErrorKind::AlreadyExists => loc_err(lang, "op.err.fileAlreadyExists"),
+            _ => loc_errf(lang, "op.err.createFileFailed", &[&e.to_string()]),
         })?;
     Ok(join_logical(parent, name))
 }
 
 /// 删除文件或目录（目录会连同内容一起删除）；根目录不能删除
-pub fn delete(roots: &[RootDir], logical: &str) -> Result<()> {
-    let (_root, abs, rel) = resolve(roots, logical)?;
+pub fn delete(roots: &[RootDir], logical: &str, lang: Lang) -> Result<()> {
+    let (_root, abs, rel) = resolve(roots, logical, lang)?;
     if rel.is_empty() {
-        bail!("根目录不能删除");
+        return Err(loc_err(lang, "op.err.cannotDeleteRoot"));
     }
-    let meta = fs::symlink_metadata(&abs).context("文件或目录不存在")?;
+    let meta = fs::symlink_metadata(&abs)
+        .map_err(|_| loc_err(lang, "op.err.notFound"))?;
     if meta.file_type().is_symlink() {
-        bail!("不能删除符号链接");
+        return Err(loc_err(lang, "op.err.cannotDeleteSymlink"));
     }
     if meta.is_dir() {
-        fs::remove_dir_all(&abs).with_context(|| format!("删除失败：{}", abs.display()))?;
+        fs::remove_dir_all(&abs)
+            .map_err(|e| wrap_err(lang, "op.err.deleteFailed", &abs.display().to_string(), e))?;
     } else {
-        fs::remove_file(&abs).with_context(|| format!("删除失败：{}", abs.display()))?;
+        fs::remove_file(&abs)
+            .map_err(|e| wrap_err(lang, "op.err.deleteFailed", &abs.display().to_string(), e))?;
     }
     Ok(())
 }
@@ -707,54 +802,60 @@ pub fn rename(
     extensions: &HashSet<String>,
     logical: &str,
     new_name: &str,
+    lang: Lang,
 ) -> Result<String> {
     if !valid_name(new_name) {
-        bail!("名称不合法");
+        return Err(loc_err(lang, "op.err.invalidName"));
     }
-    let (_root, abs, rel) = resolve(roots, logical)?;
+    let (_root, abs, rel) = resolve(roots, logical, lang)?;
     if rel.is_empty() {
-        bail!("根目录不能重命名");
+        return Err(loc_err(lang, "op.err.cannotRenameRoot"));
     }
-    let meta = fs::symlink_metadata(&abs).context("文件或目录不存在")?;
+    let meta = fs::symlink_metadata(&abs)
+        .map_err(|_| loc_err(lang, "op.err.notFound"))?;
     if meta.file_type().is_symlink() {
-        bail!("不能重命名符号链接");
+        return Err(loc_err(lang, "op.err.cannotRenameSymlink"));
     }
     if !meta.is_dir() {
-        check_file_ext(extensions, new_name)?;
+        check_file_ext(extensions, new_name, lang)?;
     }
-    let parent_abs = abs.parent().context("无法确定父目录")?;
+    let parent_abs = abs
+        .parent()
+        .ok_or_else(|| loc_err(lang, "op.err.cannotDetermineParent"))?;
     let target = parent_abs.join(new_name);
     if fs::symlink_metadata(&target).is_ok() {
-        bail!("同名文件或目录已存在");
+        return Err(loc_err(lang, "op.err.alreadyExists"));
     }
-    fs::rename(&abs, &target).with_context(|| format!("重命名失败：{}", abs.display()))?;
+    fs::rename(&abs, &target)
+        .map_err(|e| wrap_err(lang, "op.err.renameFailed", &abs.display().to_string(), e))?;
     let parent_logical = logical.rsplit_once('/').map(|(p, _)| p).unwrap_or("");
     Ok(join_logical(parent_logical, new_name))
 }
 
 /// 把 src 移动到目录 dest_dir 下（保持名称）。不能移动根目录；不能把目录移动到自己内部
-pub fn move_into(roots: &[RootDir], src: &str, dest_dir: &str) -> Result<String> {
-    let (_r1, src_abs, src_rel) = resolve(roots, src)?;
+pub fn move_into(roots: &[RootDir], src: &str, dest_dir: &str, lang: Lang) -> Result<String> {
+    let (_r1, src_abs, src_rel) = resolve(roots, src, lang)?;
     if src_rel.is_empty() {
-        bail!("根目录不能移动");
+        return Err(loc_err(lang, "op.err.cannotMoveRoot"));
     }
-    let (_r2, dest_abs, _) = resolve(roots, dest_dir)?;
+    let (_r2, dest_abs, _) = resolve(roots, dest_dir, lang)?;
     if !is_real_dir(&dest_abs) {
-        bail!("目标目录不存在");
+        return Err(loc_err(lang, "op.err.destMissing"));
     }
-    let src_meta = fs::symlink_metadata(&src_abs).context("源文件或目录不存在")?;
+    let src_meta = fs::symlink_metadata(&src_abs)
+        .map_err(|_| loc_err(lang, "op.err.sourceMissing"))?;
     if src_meta.file_type().is_symlink() {
-        bail!("不能移动符号链接");
+        return Err(loc_err(lang, "op.err.cannotMoveSymlink"));
     }
     let name = src_abs
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
-        .context("无法确定名称")?;
+        .ok_or_else(|| loc_err(lang, "op.err.cannotDetermineName"))?;
     if src_meta.is_dir() {
         let src_canon = fs::canonicalize(&src_abs)?;
         let dest_canon = fs::canonicalize(&dest_abs)?;
         if dest_canon.starts_with(&src_canon) {
-            bail!("不能把目录移动到它自己的内部");
+            return Err(loc_err(lang, "op.err.cannotMoveIntoSelf"));
         }
     }
     let target = dest_abs.join(&name);
@@ -762,10 +863,10 @@ pub fn move_into(roots: &[RootDir], src: &str, dest_dir: &str) -> Result<String>
         return Ok(src.to_string());
     }
     if fs::symlink_metadata(&target).is_ok() {
-        bail!("目标位置已有同名文件或目录");
+        return Err(loc_err(lang, "op.err.destAlreadyExists"));
     }
     fs::rename(&src_abs, &target)
-        .with_context(|| format!("移动失败（跨磁盘的移动不支持）：{}", src_abs.display()))?;
+        .map_err(|e| wrap_err(lang, "op.err.moveFailed", &src_abs.display().to_string(), e))?;
     Ok(join_logical(dest_dir, &name))
 }
 
@@ -794,40 +895,40 @@ mod ops_tests {
     #[test]
     fn create_rename_move_delete() {
         let (base, roots, exts) = setup();
-        assert_eq!(create_dir(&roots, "docs", "new").unwrap(), "docs/new");
-        assert!(create_dir(&roots, "docs", "new").is_err(), "同名目录应失败");
+        assert_eq!(create_dir(&roots, "docs", "new", Lang::En).unwrap(), "docs/new");
+        assert!(create_dir(&roots, "docs", "new", Lang::En).is_err(), "同名目录应失败");
         assert_eq!(
-            create_file(&roots, &exts, "docs/new", "n.md").unwrap(),
+            create_file(&roots, &exts, "docs/new", "n.md", Lang::En).unwrap(),
             "docs/new/n.md"
         );
         assert!(
-            create_file(&roots, &exts, "docs/new", "bad.txt").is_err(),
+            create_file(&roots, &exts, "docs/new", "bad.txt", Lang::En).is_err(),
             "扩展名不在设置中应失败"
         );
         assert_eq!(
-            rename(&roots, &exts, "docs/a/x.md", "y.html").unwrap(),
+            rename(&roots, &exts, "docs/a/x.md", "y.html", Lang::En).unwrap(),
             "docs/a/y.html"
         );
-        assert!(rename(&roots, &exts, "docs/a/y.html", "y.txt").is_err());
+        assert!(rename(&roots, &exts, "docs/a/y.html", "y.txt", Lang::En).is_err());
         assert_eq!(
-            move_into(&roots, "docs/a/y.html", "docs/b").unwrap(),
+            move_into(&roots, "docs/a/y.html", "docs/b", Lang::En).unwrap(),
             "docs/b/y.html"
         );
         assert!(roots[0].path.join("b/y.html").is_file());
         assert!(
-            move_into(&roots, "docs/a", "docs/a").is_err(),
+            move_into(&roots, "docs/a", "docs/a", Lang::En).is_err(),
             "目录不能移动到自己内部"
         );
         assert!(
-            move_into(&roots, "docs/b", "docs/b/new").is_err(),
+            move_into(&roots, "docs/b", "docs/b/new", Lang::En).is_err(),
             "不能移动到自身内部"
         );
-        delete(&roots, "docs/b/y.html").unwrap();
-        delete(&roots, "docs/new").unwrap();
+        delete(&roots, "docs/b/y.html", Lang::En).unwrap();
+        delete(&roots, "docs/new", Lang::En).unwrap();
         assert!(!roots[0].path.join("new").exists());
-        assert!(delete(&roots, "docs").is_err(), "根目录不能删除");
+        assert!(delete(&roots, "docs", Lang::En).is_err(), "根目录不能删除");
         assert!(
-            rename(&roots, &exts, "docs", "other").is_err(),
+            rename(&roots, &exts, "docs", "other", Lang::En).is_err(),
             "根目录不能重命名"
         );
         fs::remove_dir_all(base).ok();
@@ -836,11 +937,11 @@ mod ops_tests {
     #[test]
     fn rejects_bad_names_and_traversal() {
         let (base, roots, exts) = setup();
-        assert!(create_dir(&roots, "docs", "..").is_err());
-        assert!(create_dir(&roots, "docs", "a/b").is_err());
-        assert!(create_dir(&roots, "docs/../..", "x").is_err());
-        assert!(delete(&roots, "docs/../a").is_err());
-        assert!(create_file(&roots, &exts, "other", "x.md").is_err());
+        assert!(create_dir(&roots, "docs", "..", Lang::En).is_err());
+        assert!(create_dir(&roots, "docs", "a/b", Lang::En).is_err());
+        assert!(create_dir(&roots, "docs/../..", "x", Lang::En).is_err());
+        assert!(delete(&roots, "docs/../a", Lang::En).is_err());
+        assert!(create_file(&roots, &exts, "other", "x.md", Lang::En).is_err());
         fs::remove_dir_all(base).ok();
     }
 }

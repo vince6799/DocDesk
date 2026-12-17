@@ -79,10 +79,10 @@ impl Store {
     pub fn open(path: &Path) -> Result<Store> {
         if let Some(dir) = path.parent() {
             fs::create_dir_all(dir)
-                .with_context(|| format!("无法创建数据目录 {}", dir.display()))?;
+                .with_context(|| format!("Failed to create data directory: {}", dir.display()))?;
         }
         let conn =
-            Connection::open(path).with_context(|| format!("无法打开数据库 {}", path.display()))?;
+            Connection::open(path).with_context(|| format!("Failed to open database: {}", path.display()))?;
         Self::init(conn)
     }
 

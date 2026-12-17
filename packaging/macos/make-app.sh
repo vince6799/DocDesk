@@ -12,10 +12,15 @@ OUT="${2:?用法: make-app.sh <DocDesk 可执行文件> <输出目录> [版本�
 VER="${3:-0.1.10}"
 APP="$OUT/DocDesk.app"
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/docdesk"
 chmod +x "$APP/Contents/MacOS/docdesk"
+if [ -f "$SCRIPT_DIR/DocDesk.icns" ]; then
+  cp "$SCRIPT_DIR/DocDesk.icns" "$APP/Contents/Resources/DocDesk.icns"
+fi
 
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -26,6 +31,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleDisplayName</key><string>DocDesk</string>
   <key>CFBundleIdentifier</key><string>local.docdesk</string>
   <key>CFBundleExecutable</key><string>docdesk</string>
+  <key>CFBundleIconFile</key><string>DocDesk</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>${VER}</string>
   <key>CFBundleVersion</key><string>${VER}</string>

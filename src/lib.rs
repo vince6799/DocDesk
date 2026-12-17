@@ -27,7 +27,7 @@ static LOG_PATH: Mutex<Option<PathBuf>> = Mutex::new(None);
 
 /// 初始化日志文件：在 dir 下创建/追加 docdesk.log。之后的 log() 会同时写入文件。
 pub fn init_log(dir: &Path) -> Result<PathBuf> {
-    fs::create_dir_all(dir).with_context(|| format!("无法创建日志目录 {}", dir.display()))?;
+    fs::create_dir_all(dir).with_context(|| format!("Failed to create log directory: {}", dir.display()))?;
     let path = dir.join(LOG_FILE_NAME);
     let too_big = fs::metadata(&path)
         .map(|m| m.len() > MAX_LOG_BYTES)
@@ -38,7 +38,7 @@ pub fn init_log(dir: &Path) -> Result<PathBuf> {
     if let Ok(mut guard) = LOG_PATH.lock() {
         *guard = Some(path.clone());
     }
-    log(&format!("日志文件: {}", path.display()));
+    log(&format!("Log file: {}", path.display()));
     Ok(path)
 }
 
@@ -62,7 +62,7 @@ pub fn install_panic_log() {
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         let backtrace = std::backtrace::Backtrace::force_capture();
-        log(&format!("程序发生 panic: {info}\n调用栈:\n{backtrace}"));
+        log(&format!("Panic occurred: {info}\nBacktrace:\n{backtrace}"));
         previous(info);
     }));
 }
@@ -70,29 +70,29 @@ pub fn install_panic_log() {
 /// 启动时记录运行环境与关键配置，出错时可据此还原现场
 pub fn log_environment(cfg: &Config) {
     log(&format!(
-        "启动环境: DocDesk v{} | {}-{} | pid {}",
+        "Startup environment: DocDesk v{} | {}-{} | pid {}",
         env!("CARGO_PKG_VERSION"),
         std::env::consts::OS,
         std::env::consts::ARCH,
         std::process::id()
     ));
     match std::env::current_exe() {
-        Ok(p) => log(&format!("可执行文件: {}", p.display())),
-        Err(e) => log(&format!("可执行文件: 未知（{e}）")),
+        Ok(p) => log(&format!("Executable: {}", p.display())),
+        Err(e) => log(&format!("Executable: unknown ({e})")),
     }
     log(&format!(
-        "配置文件: {}（{}）",
+        "Config file: {} ({})",
         cfg.config_path.display(),
         if cfg.config_path.exists() {
-            "存在"
+            "exists"
         } else {
-            "不存在，使用默认值"
+            "not found, using defaults"
         }
     ));
-    log(&format!("日志目录: {}", cfg.log_dir.display()));
-    log(&format!("输出文件: {}", cfg.output.display()));
+    log(&format!("Log directory: {}", cfg.log_dir.display()));
+    log(&format!("Output file: {}", cfg.output.display()));
     log(&format!(
-        "设置: 语言 {}，主题 {}，检查间隔 {} 分钟，单文件上限 {} KB，最近浏览 {} 个，关闭行为 {}，自动检查更新 {}",
+        "Settings: language {}, theme {}, interval {} min, max file size {} KB, recent {}, close behavior {}, check updates {}",
         cfg.lang.code(),
         cfg.theme.as_str(),
         cfg.interval.as_secs() / 60,
@@ -102,7 +102,7 @@ pub fn log_environment(cfg: &Config) {
         cfg.check_updates
     ));
     log(&format!(
-        "索引范围: 扩展名 {} 个，额外排除目录 {} 个，根目录 {} 个",
+        "Index scope: {} extensions, {} extra excludes, {} roots",
         cfg.extensions.len(),
         cfg.exclude.len(),
         cfg.roots.len()
@@ -118,7 +118,7 @@ pub fn index(cfg: &Config) -> Result<u64> {
     let generated = chrono::Local::now().format("%Y-%m-%d %H:%M").to_string();
     render::write_html(cfg, &snap, &generated)?;
     log(&format!(
-        "索引完成：{} 个目录，{} 个文件（文本 {}，二进制 {}，超大 {}），耗时 {:.2?} → {}",
+        "Index complete: {} dirs, {} files (text {}, binary {}, large {}), elapsed {:.2?} -> {}",
         snap.stats.dirs,
         snap.stats.files,
         snap.stats.text,
@@ -135,7 +135,7 @@ pub fn index(cfg: &Config) -> Result<u64> {
 pub fn check_once(cfg: &Config, last_fp: &mut u64) -> bool {
     match scan::fingerprint(cfg) {
         Ok(fp) if fp == *last_fp => {
-            log("检查完成：文件无变化，跳过索引");
+            log("Check complete: no file changes, skipping index");
             false
         }
         Ok(_) => match index(cfg) {
@@ -144,12 +144,12 @@ pub fn check_once(cfg: &Config, last_fp: &mut u64) -> bool {
                 true
             }
             Err(e) => {
-                log(&format!("索引失败，将在下次检查时重试: {e:#}"));
+                log(&format!("Index failed, will retry on next check: {e:#}"));
                 false
             }
         },
         Err(e) => {
-            log(&format!("检查失败: {e:#}"));
+            log(&format!("Check failed: {e:#}"));
             false
         }
     }
@@ -165,7 +165,7 @@ pub fn changed(cfg: &Config, last_fp: &mut u64) -> bool {
             true
         }
         Err(e) => {
-            log(&format!("检查失败: {e:#}"));
+            log(&format!("Check failed: {e:#}"));
             false
         }
     }
@@ -174,7 +174,7 @@ pub fn changed(cfg: &Config, last_fp: &mut u64) -> bool {
 /// 阻塞式定时循环：每隔 cfg.interval 检查一次，变化时调用 on_indexed。
 pub fn watch_loop(cfg: &Config, mut last_fp: u64, mut on_indexed: impl FnMut()) {
     log(&format!(
-        "每 {} 分钟检查一次是否需要重新索引",
+        "Checking for changes every {} min",
         cfg.interval.as_secs() / 60
     ));
     loop {
