@@ -77,9 +77,8 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: DocDesk-${{ matrix.name }}
-          path: |
-            DocDesk-${{ matrix.name }}.*
-            DocDesk-${{ matrix.name }}.app.zip
+          path: DocDesk-${{ matrix.name }}.*
+          retention-days: 1
 
   release:
     needs: build
@@ -87,13 +86,36 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      actions: write
     steps:
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
           merge-multiple: true
 
+      - name: Generate SHA256 checksums
+        working-directory: artifacts
+        run: sha256sum * > SHA256SUMS.txt
+
       - uses: softprops/action-gh-release@v2
         with:
           files: artifacts/*
           generate_release_notes: true
+          body: |
+            ### 📥 下载与校验说明
+            - **macOS 用户**：Apple Silicon 芯片（M1/M2/M3/M4）请下载 `DocDesk-macos-arm64.app.zip`，Intel 芯片请下载 `DocDesk-macos-x86_64.app.zip`。
+            - **完整性校验**：下载安装包与 `SHA256SUMS.txt` 至同一目录后，运行 `sha256sum -c SHA256SUMS.txt` 验证文件完整性。
+
+            ---
+
+      - name: Clean up old artifacts (keep latest only)
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CURRENT_RUN_ID: ${{ github.run_id }}
+        run: |
+          gh api repos/${{ github.repository }}/actions/artifacts --paginate -q '.artifacts[] | select(.name | startswith("DocDesk-")) | select(.workflow_run.id != ($ENV.CURRENT_RUN_ID | tonumber)) | .id' | \
+          while read -r id; do
+            echo "Deleting old artifact ID: $id"
+            gh api -X DELETE repos/${{ github.repository }}/actions/artifacts/$id
+          done
