@@ -2,8 +2,8 @@ pub mod config;
 pub mod i18n;
 pub mod render;
 pub mod save;
-pub mod store;
 pub mod scan;
+pub mod store;
 pub mod update;
 
 use std::fs;
@@ -29,7 +29,9 @@ static LOG_PATH: Mutex<Option<PathBuf>> = Mutex::new(None);
 pub fn init_log(dir: &Path) -> Result<PathBuf> {
     fs::create_dir_all(dir).with_context(|| format!("无法创建日志目录 {}", dir.display()))?;
     let path = dir.join(LOG_FILE_NAME);
-    let too_big = fs::metadata(&path).map(|m| m.len() > MAX_LOG_BYTES).unwrap_or(false);
+    let too_big = fs::metadata(&path)
+        .map(|m| m.len() > MAX_LOG_BYTES)
+        .unwrap_or(false);
     if too_big {
         let _ = fs::rename(&path, dir.join(format!("{LOG_FILE_NAME}.old")));
     }
@@ -42,13 +44,16 @@ pub fn init_log(dir: &Path) -> Result<PathBuf> {
 
 /// 带时间戳的日志输出：同时写 stderr 和日志文件（若已初始化）
 pub fn log(msg: &str) {
-    let line = format!("[{}] {msg}", chrono::Local::now().format("%Y-%m-%d %H:%M:%S"));
+    let line = format!(
+        "[{}] {msg}",
+        chrono::Local::now().format("%Y-%m-%d %H:%M:%S")
+    );
     eprintln!("{line}");
     let path = LOG_PATH.lock().ok().and_then(|g| g.clone());
-    if let Some(path) = path {
-        if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(path) {
-            let _ = writeln!(f, "{line}");
-        }
+    if let Some(path) = path
+        && let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(path)
+    {
+        let _ = writeln!(f, "{line}");
     }
 }
 

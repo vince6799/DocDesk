@@ -1,18 +1,18 @@
-use std::collections::hash_map::DefaultHasher;
 use std::collections::BTreeMap;
+use std::collections::hash_map::DefaultHasher;
 use std::fs;
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, UNIX_EPOCH};
 
-use anyhow::{anyhow, ensure, Context, Result};
+use anyhow::{Context, Result, anyhow, ensure};
 use chardetng::EncodingDetector;
 use encoding_rs::{Encoding, UTF_16BE, UTF_16LE};
 use serde::Serialize;
 use walkdir::WalkDir;
 
-use crate::config::{ext_matches, Config};
+use crate::config::{Config, ext_matches};
 
 /// 用于判断二进制文件的前缀长度
 const BINARY_SNIFF_BYTES: usize = 8192;
@@ -40,9 +40,18 @@ fn detect_line_ending(text: &str) -> LineEnding {
     let mut i = 0;
     while i < bytes.len() {
         match bytes[i] {
-            b'\r' if bytes.get(i + 1) == Some(&b'\n') => { crlf += 1; i += 2; }
-            b'\r' => { cr += 1; i += 1; }
-            b'\n' => { lf += 1; i += 1; }
+            b'\r' if bytes.get(i + 1) == Some(&b'\n') => {
+                crlf += 1;
+                i += 2;
+            }
+            b'\r' => {
+                cr += 1;
+                i += 1;
+            }
+            b'\n' => {
+                lf += 1;
+                i += 1;
+            }
             _ => i += 1,
         }
     }
@@ -67,10 +76,14 @@ pub struct DecodedText {
 /// Decode UTF-8, marked or detectable UTF-16, or a legacy encoding detected from the file bytes.
 fn decode_text(data: &[u8]) -> std::result::Result<DecodedText, TextDecodeError> {
     if let Some(payload) = data.strip_prefix(&[0xEF, 0xBB, 0xBF]) {
-        let text = String::from_utf8(payload.to_vec()).map_err(|_| TextDecodeError::UnknownEncoding)?;
+        let text =
+            String::from_utf8(payload.to_vec()).map_err(|_| TextDecodeError::UnknownEncoding)?;
         return Ok(DecodedText {
             text,
-            encoding: TextEncoding { name: encoding_rs::UTF_8.name(), bom: true },
+            encoding: TextEncoding {
+                name: encoding_rs::UTF_8.name(),
+                bom: true,
+            },
         });
     }
 
@@ -96,14 +109,14 @@ fn decode_text(data: &[u8]) -> std::result::Result<DecodedText, TextDecodeError>
         return Err(TextDecodeError::Binary);
     }
 
-    match std::str::from_utf8(data) {
-        Ok(text) => {
-            return Ok(DecodedText {
-                text: text.strip_prefix('\u{FEFF}').unwrap_or(text).to_owned(),
-                encoding: TextEncoding { name: encoding_rs::UTF_8.name(), bom: false },
-            });
-        }
-        Err(_) => {}
+    if let Ok(text) = std::str::from_utf8(data) {
+        return Ok(DecodedText {
+            text: text.strip_prefix('\u{FEFF}').unwrap_or(text).to_owned(),
+            encoding: TextEncoding {
+                name: encoding_rs::UTF_8.name(),
+                bom: false,
+            },
+        });
     }
 
     let mut detector = EncodingDetector::new();
@@ -121,7 +134,7 @@ fn decode_text(data: &[u8]) -> std::result::Result<DecodedText, TextDecodeError>
 }
 
 fn detect_bomless_utf16(data: &[u8]) -> Option<&'static Encoding> {
-    if data.len() < 4 || data.len() % 2 != 0 {
+    if data.len() < 4 || !data.len().is_multiple_of(2) {
         return None;
     }
     let sample_len = data.len().min(BINARY_SNIFF_BYTES) & !1;
@@ -136,7 +149,7 @@ fn detect_bomless_utf16(data: &[u8]) -> Option<&'static Encoding> {
             odd_zeros += 1;
         }
     }
-    let threshold = (pairs + 3) / 4;
+    let threshold = pairs.div_ceil(4);
     let little_endian = odd_zeros >= threshold && odd_zeros > even_zeros.saturating_mul(2);
     let big_endian = even_zeros >= threshold && even_zeros > odd_zeros.saturating_mul(2);
     match (little_endian, big_endian) {
@@ -205,7 +218,10 @@ fn decode_with_encoding(
     }
     Ok(DecodedText {
         text,
-        encoding: TextEncoding { name: encoding.name(), bom },
+        encoding: TextEncoding {
+            name: encoding.name(),
+            bom,
+        },
     })
 }
 
@@ -250,7 +266,9 @@ fn stamp_times(node: &mut Node, path: &Path) {
 }
 
 fn to_ms(t: std::time::SystemTime) -> Option<i64> {
-    t.duration_since(UNIX_EPOCH).ok().map(|d| d.as_millis() as i64)
+    t.duration_since(UNIX_EPOCH)
+        .ok()
+        .map(|d| d.as_millis() as i64)
 }
 
 fn is_false(b: &bool) -> bool {
@@ -353,14 +371,22 @@ impl Scanner<'_> {
 
         if size > self.cfg.max_size {
             self.stats.large += 1;
-            node.note = Some(crate::i18n::trf(self.cfg.lang, "note.large", &[&size.to_string()]));
+            node.note = Some(crate::i18n::trf(
+                self.cfg.lang,
+                "note.large",
+                &[&size.to_string()],
+            ));
             return node;
         }
 
         let data = match fs::read(path) {
             Ok(d) => d,
             Err(e) => {
-                node.note = Some(crate::i18n::trf(self.cfg.lang, "note.readFail", &[&e.to_string()]));
+                node.note = Some(crate::i18n::trf(
+                    self.cfg.lang,
+                    "note.readFail",
+                    &[&e.to_string()],
+                ));
                 return node;
             }
         };
@@ -369,9 +395,11 @@ impl Scanner<'_> {
             Ok(decoded) => {
                 self.stats.text += 1;
                 self.stats.embedded_bytes += decoded.text.len() as u64;
-                self.line_endings.insert(rel.to_string(), detect_line_ending(&decoded.text));
+                self.line_endings
+                    .insert(rel.to_string(), detect_line_ending(&decoded.text));
                 self.files.insert(rel.to_string(), decoded.text);
-                self.encodings.insert(rel.to_string(), decoded.encoding.clone());
+                self.encodings
+                    .insert(rel.to_string(), decoded.encoding.clone());
             }
             Err(error) => {
                 self.stats.binary += 1;
@@ -398,17 +426,19 @@ pub fn full_scan(cfg: &Config) -> Result<Snapshot> {
     // 每个根目录的路径键以它的唯一标签开头（如 "docs/TVO-10949/x.md"）
     let mut root_nodes: Vec<Node> = Vec::new();
     for r in &cfg.roots {
-        let node = scanner.dir(&r.path, &r.label, r.label.clone()).unwrap_or(Node {
-            name: r.label.clone(),
-            path: r.label.clone(),
-            kind: "dir",
-            size: None,
-            note: None,
-            children: Vec::new(),
-            lazy: false,
-            modified: None,
-            created: None,
-        });
+        let node = scanner
+            .dir(&r.path, &r.label, r.label.clone())
+            .unwrap_or(Node {
+                name: r.label.clone(),
+                path: r.label.clone(),
+                kind: "dir",
+                size: None,
+                note: None,
+                children: Vec::new(),
+                lazy: false,
+                modified: None,
+                created: None,
+            });
         root_nodes.push(node);
     }
     let tree = if root_nodes.len() == 1 {
@@ -441,8 +471,7 @@ pub fn full_scan(cfg: &Config) -> Result<Snapshot> {
 pub fn fingerprint(cfg: &Config) -> Result<u64> {
     let cancelled = AtomicBool::new(false);
     let active_reads = AtomicUsize::new(0);
-    fingerprint_cancellable(cfg, &cancelled, &active_reads, |_| {})?
-        .context("文件指纹扫描意外中断")
+    fingerprint_cancellable(cfg, &cancelled, &active_reads, |_| {})?.context("文件指纹扫描意外中断")
 }
 
 /// 计算轻量指纹；取消时返回 `None`，供 GUI 在配置更改时丢弃过期扫描。
@@ -473,7 +502,7 @@ pub fn fingerprint_cancellable(
                 std::thread::sleep(Duration::from_millis(10));
             }
             examined += 1;
-            if examined % 256 == 0 {
+            if examined.is_multiple_of(256) {
                 report_progress(examined);
             }
             let Ok(entry) = entry else { continue };
@@ -637,22 +666,42 @@ pub fn shallow_tree(cfg: &Config) -> Node {
 
 /// 单个文件的正文内容（与完整索引的规则一致：扩展名、大小上限、二进制与编码检查）
 pub enum Content {
-    Text { text: String, encoding: TextEncoding, line_ending: LineEnding },
+    Text {
+        text: String,
+        encoding: TextEncoding,
+        line_ending: LineEnding,
+    },
     Note(String),
 }
 
 pub fn read_content(cfg: &Config, rel: &str) -> Result<Content> {
     let path = resolve_rel(cfg, rel).ok_or_else(|| anyhow!("无效的文件路径"))?;
-    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    ensure!(path.is_file() && ext_matches(&cfg.extensions, &name), "不是可索引的文件");
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    ensure!(
+        path.is_file() && ext_matches(&cfg.extensions, &name),
+        "不是可索引的文件"
+    );
     ensure!(path != cfg.output, "不是可索引的文件");
     let size = fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
     if size > cfg.max_size {
-        return Ok(Content::Note(crate::i18n::trf(cfg.lang, "note.large", &[&size.to_string()])));
+        return Ok(Content::Note(crate::i18n::trf(
+            cfg.lang,
+            "note.large",
+            &[&size.to_string()],
+        )));
     }
     let data = match fs::read(&path) {
         Ok(d) => d,
-        Err(e) => return Ok(Content::Note(crate::i18n::trf(cfg.lang, "note.readFail", &[&e.to_string()]))),
+        Err(e) => {
+            return Ok(Content::Note(crate::i18n::trf(
+                cfg.lang,
+                "note.readFail",
+                &[&e.to_string()],
+            )));
+        }
     };
     Ok(match decode_text(&data) {
         Ok(decoded) => Content::Text {
@@ -682,7 +731,8 @@ mod lazy_tests {
             .duration_since(UNIX_EPOCH)
             .map(|d| d.as_nanos())
             .unwrap_or(0);
-        let base = std::env::temp_dir().join(format!("docdesk-lazy-{}-{nanos}", std::process::id()));
+        let base =
+            std::env::temp_dir().join(format!("docdesk-lazy-{}-{nanos}", std::process::id()));
         let root = base.join("docs");
         fs::create_dir_all(root.join("a/deep")).unwrap();
         fs::write(root.join("a/x.md"), "x").unwrap();
@@ -690,13 +740,19 @@ mod lazy_tests {
         fs::write(root.join("top.md"), "# 顶层").unwrap();
         fs::write(root.join("bin.dat"), "nope").unwrap();
         let cfg = Config {
-            roots: vec![RootDir { label: "docs".into(), path: fs::canonicalize(&root).unwrap() }],
+            roots: vec![RootDir {
+                label: "docs".into(),
+                path: fs::canonicalize(&root).unwrap(),
+            }],
             output: base.join("out.html"),
             interval: Duration::from_secs(600),
             theme: Theme::Auto,
             max_size: 1024 * 1024,
             recent_max: 100,
-            extensions: ["md", "html"].iter().map(|s| s.to_string()).collect::<HashSet<_>>(),
+            extensions: ["md", "html"]
+                .iter()
+                .map(|s| s.to_string())
+                .collect::<HashSet<_>>(),
             exclude: HashSet::new(),
             once: true,
             config_path: base.join("docdesk.toml"),
@@ -719,7 +775,10 @@ mod lazy_tests {
         let a = tree.children.iter().find(|c| c.name == "a").unwrap();
         assert!(a.lazy && a.children.is_empty(), "子目录不应在启动时读取");
         assert!(tree.children.iter().any(|c| c.name == "top.md" && !c.lazy));
-        assert!(!tree.children.iter().any(|c| c.name == "bin.dat"), "不可索引的扩展名应被忽略");
+        assert!(
+            !tree.children.iter().any(|c| c.name == "bin.dat"),
+            "不可索引的扩展名应被忽略"
+        );
         let _ = fs::remove_dir_all(base);
     }
 
@@ -765,7 +824,10 @@ mod lazy_tests {
             Content::Text { text, .. } => assert_eq!(text, "x"),
             Content::Note(n) => panic!("应读取正文，得到说明: {n}"),
         }
-        assert!(read_content(&cfg, "docs/bin.dat").is_err(), "不可索引的扩展名不读取");
+        assert!(
+            read_content(&cfg, "docs/bin.dat").is_err(),
+            "不可索引的扩展名不读取"
+        );
         assert!(read_content(&cfg, "docs/a").is_err(), "目录不读取正文");
         let _ = fs::remove_dir_all(base);
     }

@@ -10,7 +10,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
-use rusqlite::{params, Connection};
+use rusqlite::{Connection, params};
 use serde::Serialize;
 
 use crate::config::app_data_dir;
@@ -78,9 +78,11 @@ fn subtree_clause() -> &'static str {
 impl Store {
     pub fn open(path: &Path) -> Result<Store> {
         if let Some(dir) = path.parent() {
-            fs::create_dir_all(dir).with_context(|| format!("无法创建数据目录 {}", dir.display()))?;
+            fs::create_dir_all(dir)
+                .with_context(|| format!("无法创建数据目录 {}", dir.display()))?;
         }
-        let conn = Connection::open(path).with_context(|| format!("无法打开数据库 {}", path.display()))?;
+        let conn =
+            Connection::open(path).with_context(|| format!("无法打开数据库 {}", path.display()))?;
         Self::init(conn)
     }
 
@@ -170,7 +172,10 @@ impl Store {
     pub fn drop_path(&mut self, root: &str, rel: &str) -> Result<()> {
         let tx = self.conn.transaction()?;
         for table in TABLES {
-            tx.execute(&format!("DELETE FROM {table} WHERE {}", subtree_clause()), params![root, rel])?;
+            tx.execute(
+                &format!("DELETE FROM {table} WHERE {}", subtree_clause()),
+                params![root, rel],
+            )?;
         }
         tx.commit()?;
         Ok(())
@@ -196,8 +201,14 @@ impl Store {
                 rows.collect::<rusqlite::Result<Vec<_>>>()?
             };
             // 2. 删除旧记录，并删除新位置上的同名记录
-            tx.execute(&format!("DELETE FROM {table} WHERE {}", subtree_clause()), params![old_root, old_rel])?;
-            tx.execute(&format!("DELETE FROM {table} WHERE {}", subtree_clause()), params![new_root, new_rel])?;
+            tx.execute(
+                &format!("DELETE FROM {table} WHERE {}", subtree_clause()),
+                params![old_root, old_rel],
+            )?;
+            tx.execute(
+                &format!("DELETE FROM {table} WHERE {}", subtree_clause()),
+                params![new_root, new_rel],
+            )?;
             // 3. 以新路径写回（保留原来的标题与时间）
             for r in moved {
                 let suffix = &r.rel[old_rel.len()..];
@@ -224,7 +235,10 @@ impl Store {
                 rows.collect::<rusqlite::Result<Vec<_>>>()?
             };
             for root in stored.into_iter().filter(|r| !roots.contains(r)) {
-                removed += tx.execute(&format!("DELETE FROM {table} WHERE root = ?1"), params![root])?;
+                removed += tx.execute(
+                    &format!("DELETE FROM {table} WHERE root = ?1"),
+                    params![root],
+                )?;
             }
         }
         tx.commit()?;
@@ -297,7 +311,9 @@ mod tests {
         s.remap_path(("/r1", "A"), ("/r2", "C")).unwrap();
         let favs = s.favorites().unwrap();
         assert_eq!(
-            favs.iter().map(|r| (r.root.as_str(), r.rel.as_str())).collect::<Vec<_>>(),
+            favs.iter()
+                .map(|r| (r.root.as_str(), r.rel.as_str()))
+                .collect::<Vec<_>>(),
             vec![("/r2", "C/x.md"), ("/r2", "C/sub/y.md"), ("/r1", "AB/z.md")]
         );
         assert_eq!(favs[0].title, "x", "冲突时以被移动的记录为准");
@@ -319,7 +335,8 @@ mod tests {
     #[test]
     fn old_schema_is_rebuilt() {
         let conn = Connection::open_in_memory().unwrap();
-        conn.execute_batch("CREATE TABLE recent (path TEXT PRIMARY KEY, title TEXT, t INTEGER);").unwrap();
+        conn.execute_batch("CREATE TABLE recent (path TEXT PRIMARY KEY, title TEXT, t INTEGER);")
+            .unwrap();
         let s = Store::init(conn).unwrap();
         assert!(s.recent(10).unwrap().is_empty());
     }

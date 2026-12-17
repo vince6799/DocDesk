@@ -34,8 +34,11 @@ jobs:
           sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev \
             libayatana-appindicator3-dev librsvg2-dev
 
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
       - name: Run Clippy
-        run: cargo clippy --all-targets --locked
+        run: cargo clippy --all-targets --locked -- -D warnings
 
   # 2. 三端跨平台编译与单元测试
   test:
