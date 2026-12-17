@@ -4,7 +4,7 @@ use anyhow::{Context, Result};
 use serde_json::json;
 
 use crate::config::{Config, Theme};
-use crate::scan::{Snapshot, ensure_output_dir};
+use crate::scan::{ensure_output_dir, Snapshot};
 
 const TEMPLATE: &str = include_str!("template.html");
 /// Mermaid 流程图库（MIT 许可，见 assets/mermaid.LICENSE）
@@ -83,10 +83,10 @@ pub fn write_html(cfg: &Config, snap: &Snapshot, generated: &str) -> Result<()> 
     )?;
     let mut html = TEMPLATE.replacen(DATA_PLACEHOLDER, &json, 1);
     // 只有文档里真的有 mermaid 代码块时才嵌入 Mermaid，避免其他页面变大
-    let needs_mermaid = snap.files.values().any(|text| {
-        text.lines()
-            .any(|l| l.trim_start().starts_with("```mermaid"))
-    });
+    let needs_mermaid = snap
+        .files
+        .values()
+        .any(|text| text.lines().any(|l| l.trim_start().starts_with("```mermaid")));
     html = html.replacen(MERMAID_PLACEHOLDER, &mermaid_tag(needs_mermaid), 1);
 
     ensure_output_dir(cfg)?;
@@ -106,16 +106,7 @@ pub fn app_html(cfg: &Config, generated: &str) -> Result<String> {
     let files = std::collections::BTreeMap::new();
     let encodings = std::collections::BTreeMap::new();
     let line_endings = std::collections::BTreeMap::new();
-    let json = page_json(
-        cfg,
-        &tree,
-        &files,
-        &encodings,
-        &line_endings,
-        None,
-        generated,
-        true,
-    )?;
+    let json = page_json(cfg, &tree, &files, &encodings, &line_endings, None, generated, true)?;
     let html = TEMPLATE.replacen(DATA_PLACEHOLDER, &json, 1);
     Ok(html.replacen(
         MERMAID_PLACEHOLDER,
@@ -133,9 +124,5 @@ pub fn mermaid_js() -> &'static str {
 /// Windows 盘符路径补前导 `/`（例如 `C:\a` -> `/C:/a`），便于拼接 file:// URL。
 fn root_for_js(root: &std::path::Path) -> String {
     let s = root.to_string_lossy().replace('\\', "/");
-    if s.starts_with('/') {
-        s
-    } else {
-        format!("/{s}")
-    }
+    if s.starts_with('/') { s } else { format!("/{s}") }
 }

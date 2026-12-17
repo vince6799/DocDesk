@@ -3,7 +3,7 @@ use std::path::Path;
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use anyhow::{Context, Result, bail};
+use anyhow::{bail, Context, Result};
 use semver::Version;
 use serde::{Deserialize, Serialize};
 use url::Url;
@@ -43,17 +43,11 @@ struct GithubRelease {
 /// Check the latest stable GitHub release. The result and ETag are cached separately
 /// from user settings; a forced check bypasses the 24-hour interval but still uses ETag.
 pub fn check_for_update(current: &str, cache_path: &Path, force: bool) -> Result<CheckOutcome> {
-    let _guard = CHECK_LOCK
-        .lock()
-        .map_err(|_| anyhow::anyhow!("更新检查锁已损坏"))?;
+    let _guard = CHECK_LOCK.lock().map_err(|_| anyhow::anyhow!("更新检查锁已损坏"))?;
     let mut cache = read_cache(cache_path);
     let now = unix_time();
 
-    if !force
-        && cache
-            .checked_at
-            .is_some_and(|at| now.saturating_sub(at) < CHECK_INTERVAL.as_secs())
-    {
+    if !force && cache.checked_at.is_some_and(|at| now.saturating_sub(at) < CHECK_INTERVAL.as_secs()) {
         return cached_outcome(current, &cache).map_or(Ok(CheckOutcome::UpToDate), Ok);
     }
 
@@ -85,15 +79,9 @@ pub fn check_for_update(current: &str, cache_path: &Path, force: bool) -> Result
         bail!("GitHub Releases API 返回 HTTP {}", response.status());
     }
     let etag = response.header("ETag").map(str::to_owned);
-    let body = response
-        .into_string()
-        .context("读取 GitHub Releases 响应失败")?;
-    let release: GithubRelease =
-        serde_json::from_str(&body).context("解析 GitHub Releases 响应失败")?;
-    let version = release
-        .tag_name
-        .strip_prefix('v')
-        .unwrap_or(&release.tag_name);
+    let body = response.into_string().context("读取 GitHub Releases 响应失败")?;
+    let release: GithubRelease = serde_json::from_str(&body).context("解析 GitHub Releases 响应失败")?;
+    let version = release.tag_name.strip_prefix('v').unwrap_or(&release.tag_name);
     let latest = Version::parse(version).context("Release 标签不是有效的 SemVer 版本")?;
     let current = Version::parse(current).context("当前程序版本不是有效的 SemVer 版本")?;
     if !latest.pre.is_empty() {
@@ -154,8 +142,7 @@ fn read_cache(path: &Path) -> CheckCache {
 fn save_cache(path: &Path, cache: &CheckCache) {
     let result = (|| -> Result<()> {
         if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent)
-                .with_context(|| format!("创建更新缓存目录失败：{}", parent.display()))?;
+            fs::create_dir_all(parent).with_context(|| format!("创建更新缓存目录失败：{}", parent.display()))?;
         }
         let text = serde_json::to_vec(cache).context("序列化更新缓存失败")?;
         fs::write(path, text).with_context(|| format!("写入更新缓存失败：{}", path.display()))?;
