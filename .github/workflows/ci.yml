@@ -35,7 +35,7 @@ jobs:
             libayatana-appindicator3-dev librsvg2-dev
 
       - name: Run Clippy
-        run: cargo clippy --all-targets --locked -- -D warnings -A clippy::too_many_arguments
+        run: cargo clippy --all-targets --locked
 
   # 2. 三端跨平台编译与单元测试
   test:

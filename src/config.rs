@@ -4,7 +4,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result, bail};
 use clap::{Parser, ValueEnum};
 use serde::{Deserialize, Serialize};
 
@@ -24,11 +24,19 @@ pub const CONFIG_FILE_NAME: &str = "docdesk.toml";
 pub const OUTPUT_FILE_NAME: &str = "docdesk.html";
 
 pub const DEFAULT_EXCLUDE: &[&str] = &[
-    ".git", ".gitnexus", "node_modules", "__pycache__", ".DS_Store", ".venv", "target",
+    ".git",
+    ".gitnexus",
+    "node_modules",
+    "__pycache__",
+    ".DS_Store",
+    ".venv",
+    "target",
 ];
 
 /// 默认索引的文件扩展名（不含点，小写）
-pub const DEFAULT_EXTENSIONS: &[&str] = &["md", "htm", "html", "txt", "csv", "py", "yaml", "yml", "json"];
+pub const DEFAULT_EXTENSIONS: &[&str] = &[
+    "md", "htm", "html", "txt", "csv", "py", "yaml", "yml", "json",
+];
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -141,7 +149,10 @@ where
         if !DEFAULT_EXCLUDE.contains(&name) {
             extras.insert(name.to_string());
             if extras.len() > MAX_EXTRA_EXCLUDES {
-                bail!("{}", i18n::trf(lang, "err.excludeCount", &[&MAX_EXTRA_EXCLUDES.to_string()]));
+                bail!(
+                    "{}",
+                    i18n::trf(lang, "err.excludeCount", &[&MAX_EXTRA_EXCLUDES.to_string()])
+                );
             }
         }
     }
@@ -161,7 +172,11 @@ pub fn ext_matches(exts: &HashSet<String>, file_name: &str) -> bool {
 
 /// 命令行参数（优先级最高）
 #[derive(Parser, Debug)]
-#[command(name = "docdesk-cli", version, about = "生成可离线打开的文件资源管理器 HTML，并定时重新索引")]
+#[command(
+    name = "docdesk-cli",
+    version,
+    about = "生成可离线打开的文件资源管理器 HTML，并定时重新索引"
+)]
 pub struct Cli {
     /// 配置文件路径（TOML）。默认读取可执行文件同目录下的 docdesk.toml（若存在）
     #[arg(short, long)]
@@ -272,17 +287,32 @@ pub struct RootDir {
 pub fn make_roots(paths: Vec<PathBuf>, lang: Lang) -> Result<Vec<RootDir>> {
     let mut canon: Vec<PathBuf> = Vec::new();
     for raw in paths {
-        let p = dunce::canonicalize(&raw)
-            .map_err(|_| anyhow::anyhow!(i18n::trf(lang, "err.rootMissing", &[&raw.display().to_string()])))?;
+        let p = dunce::canonicalize(&raw).map_err(|_| {
+            anyhow::anyhow!(i18n::trf(
+                lang,
+                "err.rootMissing",
+                &[&raw.display().to_string()]
+            ))
+        })?;
         if !p.is_dir() {
-            bail!("{}", i18n::trf(lang, "err.rootNotDir", &[&p.display().to_string()]));
+            bail!(
+                "{}",
+                i18n::trf(lang, "err.rootNotDir", &[&p.display().to_string()])
+            );
         }
         if !canon.contains(&p) {
             canon.push(p);
         }
     }
     if canon.len() > MAX_ROOTS {
-        bail!("{}", i18n::trf(lang, "err.rootsMax", &[&MAX_ROOTS.to_string(), &canon.len().to_string()]));
+        bail!(
+            "{}",
+            i18n::trf(
+                lang,
+                "err.rootsMax",
+                &[&MAX_ROOTS.to_string(), &canon.len().to_string()]
+            )
+        );
     }
     let mut used: Vec<String> = Vec::new();
     let mut roots = Vec::new();
@@ -400,10 +430,10 @@ pub fn exe_dir() -> PathBuf {
         .and_then(|p| p.parent().map(Path::to_path_buf))
         .unwrap_or_else(|| PathBuf::from("."));
     for anc in parent.ancestors() {
-        if anc.extension().is_some_and(|e| e == "app") {
-            if let Some(dir) = anc.parent() {
-                return dir.to_path_buf();
-            }
+        if anc.extension().is_some_and(|e| e == "app")
+            && let Some(dir) = anc.parent()
+        {
+            return dir.to_path_buf();
         }
     }
     parent
@@ -446,7 +476,8 @@ pub fn migrate_legacy_data() -> Result<bool> {
 /// 递归复制目录（包括 SQLite 的 -wal / -shm 文件，保证数据库内容完整）
 fn copy_dir_all(src: &Path, dst: &Path) -> Result<()> {
     fs::create_dir_all(dst).with_context(|| format!("无法创建目录 {}", dst.display()))?;
-    for entry in fs::read_dir(src).with_context(|| format!("无法读取目录 {}", src.display()))? {
+    for entry in fs::read_dir(src).with_context(|| format!("无法读取目录 {}", src.display()))?
+    {
         let entry = entry?;
         let from = entry.path();
         let to = dst.join(entry.file_name());
@@ -485,7 +516,8 @@ pub fn persist_language(path: &Path, lang: i18n::Lang) -> Result<()> {
         lines.insert(0, line);
     }
     if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).with_context(|| format!("无法创建配置目录 {}", parent.display()))?;
+        fs::create_dir_all(parent)
+            .with_context(|| format!("无法创建配置目录 {}", parent.display()))?;
     }
     fs::write(path, lines.join("\n") + "\n")
         .with_context(|| format!("写入配置文件失败 {}", path.display()))
@@ -513,7 +545,10 @@ pub fn resolve_with(cli: Cli, default_config: Option<PathBuf>) -> Result<Config>
                 .with_context(|| format!("无法读取配置文件 {}", p.display()))?;
             let file: FileConfig = toml::from_str(&text)
                 .with_context(|| format!("配置文件格式错误 {}", p.display()))?;
-            let dir = p.parent().map(Path::to_path_buf).unwrap_or_else(|| exe.clone());
+            let dir = p
+                .parent()
+                .map(Path::to_path_buf)
+                .unwrap_or_else(|| exe.clone());
             (file, dir)
         }
         None => (FileConfig::default(), exe.clone()),
@@ -531,12 +566,13 @@ pub fn resolve_with(cli: Cli, default_config: Option<PathBuf>) -> Result<Config>
     let close_behavior = file.close_behavior.unwrap_or_default();
     let check_updates = file.check_updates.unwrap_or(true);
 
-
     // 索引根目录：命令行 --root 优先于配置文件；未设置时为空，UI 模式下启动后由用户选择；命令行模式下必须设置
     let raw_roots: Vec<PathBuf> = if !cli.root.is_empty() {
         cli.root.clone()
     } else {
-        file.root.map(|r| r.into_vec().into_iter().map(from_cfg).collect()).unwrap_or_default()
+        file.root
+            .map(|r| r.into_vec().into_iter().map(from_cfg).collect())
+            .unwrap_or_default()
     };
     let roots = make_roots(raw_roots, lang)?;
 
@@ -555,8 +591,14 @@ pub fn resolve_with(cli: Cli, default_config: Option<PathBuf>) -> Result<Config>
     check_interval(interval_min, lang)?;
 
     let theme = cli.theme.or(file.theme).unwrap_or_default();
-    let max_size_kb = cli.max_size.or(file.max_size_kb).unwrap_or(DEFAULT_MAX_SIZE_KB);
-    let recent_max = cli.recent_max.or(file.recent_max).unwrap_or(DEFAULT_RECENT_MAX);
+    let max_size_kb = cli
+        .max_size
+        .or(file.max_size_kb)
+        .unwrap_or(DEFAULT_MAX_SIZE_KB);
+    let recent_max = cli
+        .recent_max
+        .or(file.recent_max)
+        .unwrap_or(DEFAULT_RECENT_MAX);
     check_recent_max(recent_max, lang)?;
 
     let extensions = if !cli.extensions.is_empty() {
@@ -605,14 +647,28 @@ pub fn resolve_with(cli: Cli, default_config: Option<PathBuf>) -> Result<Config>
 
 fn check_recent_max(n: usize, lang: Lang) -> Result<()> {
     if !(1..=MAX_RECENT_MAX).contains(&n) {
-        bail!("{}", i18n::trf(lang, "err.recent", &[&MAX_RECENT_MAX.to_string(), &n.to_string()]));
+        bail!(
+            "{}",
+            i18n::trf(
+                lang,
+                "err.recent",
+                &[&MAX_RECENT_MAX.to_string(), &n.to_string()]
+            )
+        );
     }
     Ok(())
 }
 
 fn check_interval(minutes: u64, lang: Lang) -> Result<()> {
     if minutes < MIN_INTERVAL_MIN {
-        bail!("{}", i18n::trf(lang, "err.interval", &[&MIN_INTERVAL_MIN.to_string(), &minutes.to_string()]));
+        bail!(
+            "{}",
+            i18n::trf(
+                lang,
+                "err.interval",
+                &[&MIN_INTERVAL_MIN.to_string(), &minutes.to_string()]
+            )
+        );
     }
     Ok(())
 }
@@ -660,7 +716,9 @@ impl Config {
         };
 
         // 默认输出位置跟随根目录；自定义过输出路径则保持不变
-        let output = if self.output.as_os_str().is_empty() || Some(&self.output) == self.default_output().as_ref() {
+        let output = if self.output.as_os_str().is_empty()
+            || Some(&self.output) == self.default_output().as_ref()
+        {
             roots[0].path.join(OUTPUT_FILE_NAME)
         } else {
             self.output.clone()
@@ -702,15 +760,17 @@ impl Config {
         let file = FileConfig {
             root: (!self.roots.is_empty())
                 .then(|| RootList::Many(self.roots.iter().map(|r| r.path.clone()).collect())),
-            output: (!self.output.as_os_str().is_empty() && Some(&self.output) != self.default_output().as_ref())
-                .then(|| self.output.clone()),
+            output: (!self.output.as_os_str().is_empty()
+                && Some(&self.output) != self.default_output().as_ref())
+            .then(|| self.output.clone()),
             interval_minutes: Some(self.interval.as_secs() / 60),
             theme: Some(self.theme),
             max_size_kb: Some(self.max_size / 1024),
             recent_max: (self.recent_max != DEFAULT_RECENT_MAX).then_some(self.recent_max),
             extensions: Some(extensions),
             exclude: (!extra_exclude.is_empty()).then_some(extra_exclude),
-            log_dir: (self.log_dir != exe_dir()).then(|| self.log_dir.to_string_lossy().into_owned()),
+            log_dir: (self.log_dir != exe_dir())
+                .then(|| self.log_dir.to_string_lossy().into_owned()),
             // 始终保存实际使用的语言：未设置时保存的是侦测到的系统语言，之后不再重新侦测
             language: Some(self.lang.code().to_string()),
             close_behavior: Some(self.close_behavior),
@@ -736,7 +796,10 @@ mod tests {
 
     fn base(dir: &Path) -> Config {
         Config {
-            roots: vec![RootDir { label: "t".into(), path: dir.to_path_buf() }],
+            roots: vec![RootDir {
+                label: "t".into(),
+                path: dir.to_path_buf(),
+            }],
             lang_setting: None,
             lang: Lang::En,
             close_behavior: CloseBehavior::Exit,
@@ -794,7 +857,12 @@ mod tests {
         // 超过 50 个：报错
         assert!(make_roots(dirs.clone(), Lang::En).is_err());
         // 恰好 50 个：通过
-        assert_eq!(make_roots(dirs[..MAX_ROOTS].to_vec(), Lang::En).unwrap().len(), MAX_ROOTS);
+        assert_eq!(
+            make_roots(dirs[..MAX_ROOTS].to_vec(), Lang::En)
+                .unwrap()
+                .len(),
+            MAX_ROOTS
+        );
         fs::remove_dir_all(&base_dir).ok();
     }
 
@@ -803,7 +871,11 @@ mod tests {
         let dir = std::env::temp_dir();
         let cfg = base(&dir);
         let mut inp = input(dir.to_str().unwrap(), 60, "auto", 512);
-        inp.roots = vec![dir.to_string_lossy().into_owned(), String::new(), dir.to_string_lossy().into_owned()];
+        inp.roots = vec![
+            dir.to_string_lossy().into_owned(),
+            String::new(),
+            dir.to_string_lossy().into_owned(),
+        ];
         // 空行被忽略，重复路径只保留一个
         let new_cfg = cfg.with_settings(&inp).unwrap();
         assert_eq!(new_cfg.roots.len(), 1);
@@ -815,8 +887,14 @@ mod tests {
     fn rejects_missing_root_and_bad_theme() {
         let dir = std::env::temp_dir();
         let cfg = base(&dir);
-        assert!(cfg.with_settings(&input("/no/such/dir/xyz", 60, "auto", 512)).is_err());
-        assert!(cfg.with_settings(&input(dir.to_str().unwrap(), 60, "blue", 512)).is_err());
+        assert!(
+            cfg.with_settings(&input("/no/such/dir/xyz", 60, "auto", 512))
+                .is_err()
+        );
+        assert!(
+            cfg.with_settings(&input(dir.to_str().unwrap(), 60, "blue", 512))
+                .is_err()
+        );
     }
 
     #[test]
@@ -825,11 +903,17 @@ mod tests {
         let cfg = base(&dir);
         let mut inp = input(dir.to_str().unwrap(), 60, "auto", 512);
         inp.log_dir = "system".into();
-        assert_eq!(cfg.with_settings(&inp).unwrap().log_dir, system_log_dir().unwrap());
+        assert_eq!(
+            cfg.with_settings(&inp).unwrap().log_dir,
+            system_log_dir().unwrap()
+        );
         inp.log_dir = String::new();
         assert_eq!(cfg.with_settings(&inp).unwrap().log_dir, exe_dir());
         inp.log_dir = dir.join("doc-reader-logs").to_string_lossy().into_owned();
-        assert_eq!(cfg.with_settings(&inp).unwrap().log_dir, dir.join("doc-reader-logs"));
+        assert_eq!(
+            cfg.with_settings(&inp).unwrap().log_dir,
+            dir.join("doc-reader-logs")
+        );
     }
 
     #[test]
@@ -863,8 +947,14 @@ mod tests {
         fs::write(src.join("sub/doc-reader.sqlite3-wal"), b"wal").unwrap();
         let dst = base.join("new");
         copy_dir_all(&src, &dst).unwrap();
-        assert_eq!(fs::read_to_string(dst.join("docdesk.toml")).unwrap(), "language = \"en\"\n");
-        assert_eq!(fs::read(dst.join("sub/doc-reader.sqlite3-wal")).unwrap(), b"wal");
+        assert_eq!(
+            fs::read_to_string(dst.join("docdesk.toml")).unwrap(),
+            "language = \"en\"\n"
+        );
+        assert_eq!(
+            fs::read(dst.join("sub/doc-reader.sqlite3-wal")).unwrap(),
+            b"wal"
+        );
         let _ = fs::remove_dir_all(&base);
     }
 
@@ -880,7 +970,11 @@ mod tests {
         assert_eq!(fs::read_to_string(&path).unwrap(), "language = \"ja\"\n");
 
         // 已有 auto：原地替换，其它行与注释保留
-        fs::write(&path, "# 我的注释\ninterval_minutes = 30\nlanguage = \"auto\"\nroot = \"/x\"\n").unwrap();
+        fs::write(
+            &path,
+            "# 我的注释\ninterval_minutes = 30\nlanguage = \"auto\"\nroot = \"/x\"\n",
+        )
+        .unwrap();
         persist_language(&path, i18n::Lang::ZhTw).unwrap();
         assert_eq!(
             fs::read_to_string(&path).unwrap(),

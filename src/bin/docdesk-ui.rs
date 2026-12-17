@@ -1,31 +1,34 @@
 // Windows 发布版不弹出控制台窗口（调试版保留控制台，便于看日志）
-#![cfg_attr(all(not(debug_assertions), target_os = "windows"), windows_subsystem = "windows")]
+#![cfg_attr(
+    all(not(debug_assertions), target_os = "windows"),
+    windows_subsystem = "windows"
+)]
 
 use std::borrow::Cow;
 use std::path::PathBuf;
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use anyhow::{anyhow, Context, Result};
+use anyhow::{Context, Result, anyhow};
 use clap::Parser;
+use notify::event::{CreateKind, EventKind, RemoveKind};
+use notify::{RecursiveMode, Watcher};
+use serde_json::json;
 use tao::dpi::LogicalSize;
 use tao::event::{Event, StartCause, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy, EventLoopWindowTarget};
-use tao::window::{Fullscreen, Window, WindowBuilder};
-use notify::event::{CreateKind, EventKind, RemoveKind};
-use notify::{RecursiveMode, Watcher};
 #[cfg(target_os = "macos")]
 use tao::platform::macos::EventLoopWindowTargetExtMacOS;
+use tao::window::{Fullscreen, Window, WindowBuilder};
 use tray_icon::menu::{Menu, MenuEvent, MenuItem};
 use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
 #[cfg(target_os = "linux")]
 use tray_icon::{MouseButton, MouseButtonState, TrayIconEvent};
-use wry::{WebView, WebViewBuilder, WebViewId};
 use wry::http::{Request, Response};
-use serde_json::json;
+use wry::{WebView, WebViewBuilder, WebViewId};
 
 use docdesk::config::{self, Cli, Config, SettingsInput};
 use docdesk::store::{self, Store};
@@ -52,13 +55,23 @@ fn to_key(cfg: &Config, label_path: &str) -> Option<(String, String)> {
 
 /// 数据库键 → 页面路径（当前标签）。根目录已不在配置中时返回 None。
 fn to_label(cfg: &Config, root: &str, rel: &str) -> Option<String> {
-    let r = cfg.roots.iter().find(|r| r.path.to_string_lossy() == root)?;
-    Some(if rel.is_empty() { r.label.clone() } else { format!("{}/{rel}", r.label) })
+    let r = cfg
+        .roots
+        .iter()
+        .find(|r| r.path.to_string_lossy() == root)?;
+    Some(if rel.is_empty() {
+        r.label.clone()
+    } else {
+        format!("{}/{rel}", r.label)
+    })
 }
 
 /// 当前所有根目录的绝对路径（数据库清理时以它为准）
 fn root_paths(cfg: &Config) -> Vec<String> {
-    cfg.roots.iter().map(|r| r.path.to_string_lossy().into_owned()).collect()
+    cfg.roots
+        .iter()
+        .map(|r| r.path.to_string_lossy().into_owned())
+        .collect()
 }
 
 fn logical_abs_path(cfg: &Config, logical: &str) -> Option<PathBuf> {
@@ -68,7 +81,11 @@ fn logical_abs_path(cfg: &Config, logical: &str) -> Option<PathBuf> {
         return Some(root.path.clone());
     }
     let path = std::path::Path::new(relative);
-    if relative.contains('\\') || !path.components().all(|component| matches!(component, std::path::Component::Normal(_))) {
+    if relative.contains('\\')
+        || !path
+            .components()
+            .all(|component| matches!(component, std::path::Component::Normal(_)))
+    {
         return None;
     }
     Some(root.path.join(path))
@@ -98,7 +115,10 @@ fn about_html(lang: docdesk::i18n::Lang, update_status: &str) -> String {
         .replace("__LANG__", lang.code())
         .replace("__TITLE__", docdesk::i18n::tr(lang, "about.title"))
         .replace("__VERSION__", APP_TITLE)
-        .replace("__DESCRIPTION__", docdesk::i18n::tr(lang, "about.description"))
+        .replace(
+            "__DESCRIPTION__",
+            docdesk::i18n::tr(lang, "about.description"),
+        )
         .replace("__UPDATE_STATUS__", update_status)
 }
 
@@ -110,7 +130,8 @@ fn placeholder_html(lang: docdesk::i18n::Lang) -> String {
 
 /// 生成注入脚本：把齿轮按钮的标题替换为当前语言的「设置」
 fn inject_js(lang: docdesk::i18n::Lang) -> String {
-    let title = serde_json::to_string(docdesk::i18n::tr(lang, "s.title")).unwrap_or_else(|_| "\"设置\"".into());
+    let title = serde_json::to_string(docdesk::i18n::tr(lang, "s.title"))
+        .unwrap_or_else(|_| "\"设置\"".into());
     INJECT_JS.replace("__SETTINGS_JSON__", &title)
 }
 
@@ -261,14 +282,23 @@ fn save_protocol(
                 return reply(200, "text/plain; charset=utf-8", b"ok".to_vec());
             }
             if path == "/scan-status" {
-                let status = baseline.lock().map(|state| {
-                    json!({
-                        "scanning": state.scanning,
-                        "processed": state.processed,
-                        "failed": state.failed,
+                let status = baseline
+                    .lock()
+                    .map(|state| {
+                        json!({
+                            "scanning": state.scanning,
+                            "processed": state.processed,
+                            "failed": state.failed,
+                        })
                     })
-                }).unwrap_or_else(|_| json!({ "scanning": false, "processed": 0, "failed": true }));
-                return reply(200, "application/json; charset=utf-8", status.to_string().into_bytes());
+                    .unwrap_or_else(
+                        |_| json!({ "scanning": false, "processed": 0, "failed": true }),
+                    );
+                return reply(
+                    200,
+                    "application/json; charset=utf-8",
+                    status.to_string().into_bytes(),
+                );
             }
             let _active_read = if matches!(path, "/app" | "/mermaid.js" | "/tree" | "/file") {
                 active_reads.fetch_add(1, Ordering::Relaxed);
@@ -289,7 +319,13 @@ fn save_protocol(
         }
         let self_changes = self_changes.clone();
         let (status, json) = match req.uri().path() {
-            "/op" => handle_op(&shared, &store, &self_changes, req.method().as_str(), req.body()),
+            "/op" => handle_op(
+                &shared,
+                &store,
+                &self_changes,
+                req.method().as_str(),
+                req.body(),
+            ),
             "/lists" => handle_lists(&shared, &store, req.method().as_str(), req.body()),
             _ => handle_save(&shared, &self_changes, req.method().as_str(), req.body()),
         };
@@ -324,7 +360,10 @@ fn reply(status: u16, content_type: &str, body: Vec<u8>) -> Response<Cow<'static
 }
 
 /// 在数据库上执行操作；数据库不可用时返回错误
-fn with_store<T>(store: &SharedStore, f: impl FnOnce(&mut Store) -> anyhow::Result<T>) -> anyhow::Result<T> {
+fn with_store<T>(
+    store: &SharedStore,
+    f: impl FnOnce(&mut Store) -> anyhow::Result<T>,
+) -> anyhow::Result<T> {
     let mut guard = store.lock().map_err(|_| anyhow!("内部错误"))?;
     let db = guard.as_mut().ok_or_else(|| anyhow!("数据库不可用"))?;
     f(db)
@@ -342,7 +381,12 @@ struct ListRequest {
     on: bool,
 }
 
-fn handle_lists(shared: &Mutex<Config>, store: &SharedStore, method: &str, body: &[u8]) -> (u16, String) {
+fn handle_lists(
+    shared: &Mutex<Config>,
+    store: &SharedStore,
+    method: &str,
+    body: &[u8],
+) -> (u16, String) {
     let fail = |msg: String| serde_json::json!({"ok": false, "error": msg}).to_string();
     if method != "POST" {
         return (405, fail("只支持 POST".into()));
@@ -374,7 +418,12 @@ fn handle_lists(shared: &Mutex<Config>, store: &SharedStore, method: &str, body:
     }
 }
 
-fn get_response(shared: &Mutex<Config>, store: &SharedStore, path: &str, query: &str) -> Response<Cow<'static, [u8]>> {
+fn get_response(
+    shared: &Mutex<Config>,
+    store: &SharedStore,
+    path: &str,
+    query: &str,
+) -> Response<Cow<'static, [u8]>> {
     const TEXT: &str = "text/plain; charset=utf-8";
     const JSON: &str = "application/json; charset=utf-8";
     let cfg = match shared.lock() {
@@ -418,7 +467,11 @@ fn get_response(shared: &Mutex<Config>, store: &SharedStore, path: &str, query: 
             };
             reply(200, JSON, body.to_string().into_bytes())
         }
-        "/mermaid.js" => reply(200, "application/javascript; charset=utf-8", render::mermaid_js().as_bytes().to_vec()),
+        "/mermaid.js" => reply(
+            200,
+            "application/javascript; charset=utf-8",
+            render::mermaid_js().as_bytes().to_vec(),
+        ),
         "/tree" => {
             let body = match scan::list_children(&cfg, &rel) {
                 Ok(children) => json!({ "children": children }),
@@ -428,7 +481,13 @@ fn get_response(shared: &Mutex<Config>, store: &SharedStore, path: &str, query: 
         }
         "/file" => {
             let body = match scan::read_content(&cfg, &rel) {
-                Ok(scan::Content::Text { text, encoding, line_ending }) => json!({ "text": text, "encoding": encoding.name, "bom": encoding.bom, "line_ending": line_ending.name }),
+                Ok(scan::Content::Text {
+                    text,
+                    encoding,
+                    line_ending,
+                }) => {
+                    json!({ "text": text, "encoding": encoding.name, "bom": encoding.bom, "line_ending": line_ending.name })
+                }
                 Ok(scan::Content::Note(note)) => json!({ "note": note }),
                 Err(e) => json!({ "note": format!("{e:#}") }),
             };
@@ -438,7 +497,12 @@ fn get_response(shared: &Mutex<Config>, store: &SharedStore, path: &str, query: 
     }
 }
 
-fn handle_save(shared: &Mutex<Config>, self_changes: &SelfChangeRegistry, method: &str, body: &[u8]) -> (u16, String) {
+fn handle_save(
+    shared: &Mutex<Config>,
+    self_changes: &SelfChangeRegistry,
+    method: &str,
+    body: &[u8],
+) -> (u16, String) {
     let fail = |msg: String| serde_json::json!({"ok": false, "error": msg}).to_string();
     if method != "POST" {
         return (405, fail("只支持 POST".into()));
@@ -452,7 +516,11 @@ fn handle_save(shared: &Mutex<Config>, self_changes: &SelfChangeRegistry, method
     };
     let self_change = self_changes.register(
         "save",
-        self_file_paths(&cfg, &req.path, req.recreate_missing && req.create_missing_parents),
+        self_file_paths(
+            &cfg,
+            &req.path,
+            req.recreate_missing && req.create_missing_parents,
+        ),
     );
     let result = save::write_document_request(
         &cfg.roots,
@@ -471,22 +539,38 @@ fn handle_save(shared: &Mutex<Config>, self_changes: &SelfChangeRegistry, method
     match result {
         Ok((p, size)) => {
             log(&format!("已保存: {}", p.display()));
-            (200, serde_json::json!({"ok": true, "size": size}).to_string())
+            (
+                200,
+                serde_json::json!({"ok": true, "size": size}).to_string(),
+            )
         }
         Err(e) => {
             log(&format!("保存失败 {}: {e:#}", req.path));
             if let Some(missing) = e.downcast_ref::<save::SourceParentMissing>() {
-                (200, serde_json::json!({
-                    "ok": false,
-                    "code": "source_parent_missing",
-                    "path": missing.path.to_string_lossy(),
-                }).to_string())
+                (
+                    200,
+                    serde_json::json!({
+                        "ok": false,
+                        "code": "source_parent_missing",
+                        "path": missing.path.to_string_lossy(),
+                    })
+                    .to_string(),
+                )
             } else if e.downcast_ref::<save::SourceRootMissing>().is_some() {
-                (200, serde_json::json!({"ok": false, "code": "root_missing"}).to_string())
+                (
+                    200,
+                    serde_json::json!({"ok": false, "code": "root_missing"}).to_string(),
+                )
             } else if e.downcast_ref::<save::SourceFileMissing>().is_some() {
-                (200, serde_json::json!({"ok": false, "code": "source_deleted"}).to_string())
+                (
+                    200,
+                    serde_json::json!({"ok": false, "code": "source_deleted"}).to_string(),
+                )
             } else if e.downcast_ref::<save::SourceFileAlreadyExists>().is_some() {
-                (200, serde_json::json!({"ok": false, "code": "source_exists"}).to_string())
+                (
+                    200,
+                    serde_json::json!({"ok": false, "code": "source_exists"}).to_string(),
+                )
             } else {
                 (200, fail(format!("{e:#}")))
             }
@@ -507,17 +591,26 @@ struct OpRequest {
 }
 
 fn add_self_change_path(paths: &mut Vec<(PathBuf, bool)>, path: PathBuf, recursive: bool) {
-    if !paths.iter().any(|(existing, existing_recursive)| existing == &path && *existing_recursive == recursive) {
+    if !paths
+        .iter()
+        .any(|(existing, existing_recursive)| existing == &path && *existing_recursive == recursive)
+    {
         paths.push((path.clone(), recursive));
     }
-    if let Some(parent) = path.parent().filter(|parent| *parent != path) {
-        if !paths.iter().any(|(existing, recursive)| existing == parent && !*recursive) {
-            paths.push((parent.to_path_buf(), false));
-        }
+    if let Some(parent) = path.parent().filter(|parent| *parent != path)
+        && !paths
+            .iter()
+            .any(|(existing, recursive)| existing == parent && !*recursive)
+    {
+        paths.push((parent.to_path_buf(), false));
     }
 }
 
-fn self_file_paths(cfg: &Config, logical: &str, include_parent_chain: bool) -> Vec<(PathBuf, bool)> {
+fn self_file_paths(
+    cfg: &Config,
+    logical: &str,
+    include_parent_chain: bool,
+) -> Vec<(PathBuf, bool)> {
     let mut paths = Vec::new();
     if let Some(path) = logical_abs_path(cfg, logical) {
         add_self_change_path(&mut paths, path.clone(), false);
@@ -616,10 +709,14 @@ fn handle_op(
         Ok(new_path) => {
             log(&format!("文件操作 {}: {} → {}", req.op, req.path, new_path));
             // 收藏 / 最近浏览同步：改名、移动更新路径，删除移除记录
-            let synced = match (req.op.as_str(), to_key(&cfg, &req.path), to_key(&cfg, &new_path)) {
-                ("rename" | "move", Some(old), Some(new)) => {
-                    with_store(store, |db| db.remap_path((&old.0, &old.1), (&new.0, &new.1)))
-                }
+            let synced = match (
+                req.op.as_str(),
+                to_key(&cfg, &req.path),
+                to_key(&cfg, &new_path),
+            ) {
+                ("rename" | "move", Some(old), Some(new)) => with_store(store, |db| {
+                    db.remap_path((&old.0, &old.1), (&new.0, &new.1))
+                }),
                 ("delete", Some(old), _) => with_store(store, |db| db.drop_path(&old.0, &old.1)),
                 _ => Ok(()),
             };
@@ -627,7 +724,10 @@ fn handle_op(
                 log(&format!("同步收藏/最近浏览失败: {e:#}"));
             }
             // 页面按层加载，操作结果由页面本地更新，不需要重新索引
-            (200, serde_json::json!({"ok": true, "path": new_path}).to_string())
+            (
+                200,
+                serde_json::json!({"ok": true, "path": new_path}).to_string(),
+            )
         }
         Err(e) => {
             log(&format!("文件操作失败 {} {}: {e:#}", req.op, req.path));
@@ -710,8 +810,9 @@ fn send_update_check(
 ) {
     let _ = proxy.send_event(UserEvent::UpdateCheckStarted);
     thread::spawn(move || {
-        let result = docdesk::update::check_for_update(env!("CARGO_PKG_VERSION"), &cache_path, force)
-            .map_err(|error| format!("{error:#}"));
+        let result =
+            docdesk::update::check_for_update(env!("CARGO_PKG_VERSION"), &cache_path, force)
+                .map_err(|error| format!("{error:#}"));
         let _ = proxy.send_event(UserEvent::UpdateCheckCompleted { manual, result });
     });
 }
@@ -794,7 +895,10 @@ impl WatchFilter {
             return true;
         }
 
-        event.paths.iter().any(|path| self.includes_path(path, event.kind))
+        event
+            .paths
+            .iter()
+            .any(|path| self.includes_path(path, event.kind))
     }
 
     fn includes_path(&self, path: &std::path::Path, kind: EventKind) -> bool {
@@ -820,7 +924,10 @@ impl WatchFilter {
             .ok()
             .into_iter()
             .flat_map(|relative| relative.components())
-            .any(|part| self.exclude.contains(part.as_os_str().to_string_lossy().as_ref()))
+            .any(|part| {
+                self.exclude
+                    .contains(part.as_os_str().to_string_lossy().as_ref())
+            })
         {
             return false;
         }
@@ -836,7 +943,9 @@ impl WatchFilter {
         }
 
         match path.extension() {
-            Some(extension) => self.extensions.contains(&extension.to_string_lossy().to_ascii_lowercase()),
+            Some(extension) => self
+                .extensions
+                .contains(&extension.to_string_lossy().to_ascii_lowercase()),
             None => true,
         }
     }
@@ -878,7 +987,11 @@ impl SelfChangeRegistry {
                 expires_at: None,
             }));
         }
-        SelfChangeGuard { registry: self.clone(), id, succeeded: false }
+        SelfChangeGuard {
+            registry: self.clone(),
+            id,
+            succeeded: false,
+        }
     }
 
     fn matching_operation(&self, path: &std::path::Path) -> Option<(String, bool)> {
@@ -932,7 +1045,10 @@ fn watch_roots(cfg: &Config) -> Vec<PathBuf> {
 
     let mut minimal = Vec::new();
     for root in roots {
-        if !minimal.iter().any(|parent: &PathBuf| root.starts_with(parent)) {
+        if !minimal
+            .iter()
+            .any(|parent: &PathBuf| root.starts_with(parent))
+        {
             minimal.push(root);
         }
     }
@@ -1023,22 +1139,22 @@ fn start_background_fingerprint(
         let progress_state = baseline.clone();
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             scan::fingerprint_cancellable(&cfg, &cancelled, &active_reads, |processed| {
-                if let Ok(mut state) = progress_state.lock() {
-                    if state.generation == generation {
-                        state.processed = processed;
-                    }
+                if let Ok(mut state) = progress_state.lock()
+                    && state.generation == generation
+                {
+                    state.processed = processed;
                 }
             })
         }));
         let result = match result {
             Ok(result) => result,
             Err(_) => {
-                if let Ok(mut state) = baseline.lock() {
-                    if state.generation == generation {
-                        state.scanning = false;
-                        state.failed = true;
-                        state.retry_after = Some(Instant::now() + Duration::from_secs(5));
-                    }
+                if let Ok(mut state) = baseline.lock()
+                    && state.generation == generation
+                {
+                    state.scanning = false;
+                    state.failed = true;
+                    state.retry_after = Some(Instant::now() + Duration::from_secs(5));
                 }
                 log("后台文件指纹扫描意外中断，将在 5 秒后重试");
                 return;
@@ -1047,14 +1163,14 @@ fn start_background_fingerprint(
         let completed = match result {
             Ok(Some(fingerprint)) => {
                 let mut changed = false;
-                if let Ok(mut state) = baseline.lock() {
-                    if state.generation == generation {
-                        changed = state.value.is_some_and(|previous| previous != fingerprint);
-                        state.value = Some(fingerprint);
-                        state.scanning = false;
-                        state.failed = false;
-                        state.retry_after = None;
-                    }
+                if let Ok(mut state) = baseline.lock()
+                    && state.generation == generation
+                {
+                    changed = state.value.is_some_and(|previous| previous != fingerprint);
+                    state.value = Some(fingerprint);
+                    state.scanning = false;
+                    state.failed = false;
+                    state.retry_after = None;
                 }
                 if changed {
                     send_index_changed(&proxy);
@@ -1062,22 +1178,22 @@ fn start_background_fingerprint(
                 true
             }
             Ok(None) => {
-                if let Ok(mut state) = baseline.lock() {
-                    if state.generation == generation {
-                        state.scanning = false;
-                        state.failed = true;
-                        state.retry_after = Some(Instant::now() + Duration::from_secs(5));
-                    }
+                if let Ok(mut state) = baseline.lock()
+                    && state.generation == generation
+                {
+                    state.scanning = false;
+                    state.failed = true;
+                    state.retry_after = Some(Instant::now() + Duration::from_secs(5));
                 }
                 false
             }
             Err(error) => {
-                if let Ok(mut state) = baseline.lock() {
-                    if state.generation == generation {
-                        state.scanning = false;
-                        state.failed = true;
-                        state.retry_after = Some(Instant::now() + Duration::from_secs(5));
-                    }
+                if let Ok(mut state) = baseline.lock()
+                    && state.generation == generation
+                {
+                    state.scanning = false;
+                    state.failed = true;
+                    state.retry_after = Some(Instant::now() + Duration::from_secs(5));
                 }
                 log(&format!("后台读取文件指纹失败: {error:#}"));
                 false
@@ -1120,47 +1236,73 @@ fn spawn_watcher(
         let mut filesystem_watcher = match notify::recommended_watcher(
             move |result: notify::Result<notify::Event>| match result {
                 Ok(event) => {
-                    let classified = event_filter.lock().map(|current_filter| {
-                        let mut app_paths = Vec::new();
-                        let mut external_paths = Vec::new();
-                        if event.paths.is_empty() {
-                            if current_filter.includes(&event) {
-                                external_paths.push("<事件没有路径>".to_owned());
-                            }
-                        } else {
-                            for path in &event.paths {
-                                if !current_filter.includes_path(path, event.kind) {
-                                    continue;
+                    let classified = event_filter
+                        .lock()
+                        .map(|current_filter| {
+                            let mut app_paths = Vec::new();
+                            let mut external_paths = Vec::new();
+                            if event.paths.is_empty() {
+                                if current_filter.includes(&event) {
+                                    external_paths.push("<事件没有路径>".to_owned());
                                 }
-                                if let Some((operation, should_log)) = callback_self_changes.matching_operation(path) {
-                                    if should_log {
-                                        app_paths.push((operation, path.display().to_string()));
+                            } else {
+                                for path in &event.paths {
+                                    if !current_filter.includes_path(path, event.kind) {
+                                        continue;
                                     }
-                                } else {
-                                    external_paths.push(path.display().to_string());
+                                    if let Some((operation, should_log)) =
+                                        callback_self_changes.matching_operation(path)
+                                    {
+                                        if should_log {
+                                            app_paths.push((operation, path.display().to_string()));
+                                        }
+                                    } else {
+                                        external_paths.push(path.display().to_string());
+                                    }
                                 }
                             }
-                        }
-                        (app_paths, external_paths)
-                    }).unwrap_or_else(|_| {
-                        (Vec::new(), event.paths.iter().map(|path| path.display().to_string()).collect())
-                    });
+                            (app_paths, external_paths)
+                        })
+                        .unwrap_or_else(|_| {
+                            (
+                                Vec::new(),
+                                event
+                                    .paths
+                                    .iter()
+                                    .map(|path| path.display().to_string())
+                                    .collect(),
+                            )
+                        });
 
                     if !classified.0.is_empty() {
-                        let details = classified.0.iter()
+                        let details = classified
+                            .0
+                            .iter()
                             .map(|(operation, path)| format!("{operation}: {path}"))
                             .collect::<Vec<_>>()
                             .join(", ");
-                        log(&format!("忽略 DocDesk 自身操作产生的文件系统通知：{details}"));
+                        log(&format!(
+                            "忽略 DocDesk 自身操作产生的文件系统通知：{details}"
+                        ));
                     }
                     if !classified.1.is_empty() {
                         if let Ok(mut last_event) = callback_activity.lock() {
                             *last_event = Some(Instant::now());
                         }
                         if !callback_queued.swap(true, Ordering::Relaxed) {
-                            let paths = classified.1.iter().take(5).cloned().collect::<Vec<_>>().join(", ");
+                            let paths = classified
+                                .1
+                                .iter()
+                                .take(5)
+                                .cloned()
+                                .collect::<Vec<_>>()
+                                .join(", ");
                             let remaining = classified.1.len().saturating_sub(5);
-                            let suffix = if remaining > 0 { format!(" 等另外 {remaining} 项") } else { String::new() };
+                            let suffix = if remaining > 0 {
+                                format!(" 等另外 {remaining} 项")
+                            } else {
+                                String::new()
+                            };
                             log(&format!(
                                 "检测到外部文件系统变化：kind={:?}, paths={paths}{suffix}；进入合并扫描队列",
                                 event.kind
@@ -1176,7 +1318,9 @@ fn spawn_watcher(
         ) {
             Ok(watcher) => Some(watcher),
             Err(error) => {
-                log(&format!("无法启动索引目录变化监听，将继续使用周期扫描: {error}"));
+                log(&format!(
+                    "无法启动索引目录变化监听，将继续使用周期扫描: {error}"
+                ));
                 None
             }
         };
@@ -1200,7 +1344,10 @@ fn spawn_watcher(
             state.value = Some(0);
         }
 
-        log(&format!("每 {} 分钟执行周期指纹检查，并实时监听索引目录变化", cfg.interval.as_secs() / 60));
+        log(&format!(
+            "每 {} 分钟执行周期指纹检查，并实时监听索引目录变化",
+            cfg.interval.as_secs() / 60
+        ));
         let mut next_periodic = Instant::now() + cfg.interval;
         let mut observed_activity = None;
         let mut quiet_deadline = None;
@@ -1238,7 +1385,7 @@ fn spawn_watcher(
                 if scan_for_fs_change || should_retry || periodic_scan {
                     let compare_existing = value.is_some();
                     if scan_for_fs_change {
-                    event_queued.store(false, Ordering::Relaxed);
+                        event_queued.store(false, Ordering::Relaxed);
                         log("检测到索引目录变化，开始合并后的指纹扫描");
                     }
                     start_background_fingerprint(
@@ -1265,7 +1412,10 @@ fn spawn_watcher(
             if baseline_pending {
                 next_wake = next_wake.min(now + Duration::from_secs(1));
             }
-            if let Some(deadline) = quiet_deadline.zip(max_deadline).map(|(quiet, max)| quiet.min(max)) {
+            if let Some(deadline) = quiet_deadline
+                .zip(max_deadline)
+                .map(|(quiet, max)| quiet.min(max))
+            {
                 next_wake = next_wake.min(deadline);
             }
             let wait = next_wake.saturating_duration_since(Instant::now());
@@ -1282,7 +1432,11 @@ fn spawn_watcher(
                         current_filter.update(&cfg);
                     }
                     if roots_changed {
-                        sync_filesystem_watches(filesystem_watcher.as_mut(), &mut watched_roots, &cfg);
+                        sync_filesystem_watches(
+                            filesystem_watcher.as_mut(),
+                            &mut watched_roots,
+                            &cfg,
+                        );
                     }
                     next_periodic = Instant::now() + cfg.interval;
                     if indexing_scope_changed {
@@ -1290,7 +1444,10 @@ fn spawn_watcher(
                         fs_refresh_due = false;
                         quiet_deadline = None;
                         max_deadline = None;
-                        log(&format!("索引范围配置已更新，根目录 {} 个，重新计算指纹", cfg.roots.len()));
+                        log(&format!(
+                            "索引范围配置已更新，根目录 {} 个，重新计算指纹",
+                            cfg.roots.len()
+                        ));
                         if cfg.root_is_set() {
                             start_background_fingerprint(
                                 cfg.clone(),
@@ -1346,7 +1503,10 @@ fn script_json(value: &serde_json::Value) -> String {
 }
 
 /// 导航回调：只拦截 app:// 地址，其余放行
-fn intercept(proxy: EventLoopProxy<UserEvent>, make: fn(String) -> UserEvent) -> impl Fn(String) -> bool + 'static {
+fn intercept(
+    proxy: EventLoopProxy<UserEvent>,
+    make: fn(String) -> UserEvent,
+) -> impl Fn(String) -> bool + 'static {
     move |url: String| {
         if url.starts_with(APP_SCHEME) {
             let _ = proxy.send_event(make(url));
@@ -1478,17 +1638,20 @@ impl Ui {
             Ok(s) => {
                 let size = s.window.inner_size();
                 self.settings = Some(s);
-                log(&format!("设置窗口已打开（{}×{} 物理像素）", size.width, size.height));
+                log(&format!(
+                    "设置窗口已打开（{}×{} 物理像素）",
+                    size.width, size.height
+                ));
             }
             Err(e) => log(&format!("打开设置窗口失败: {e:#}")),
         }
     }
 
     fn eval_settings(&self, script: &str) {
-        if let Some(s) = &self.settings {
-            if let Err(e) = s.webview.evaluate_script(script) {
-                log(&format!("设置页面通信失败: {e}"));
-            }
+        if let Some(s) = &self.settings
+            && let Err(e) = s.webview.evaluate_script(script)
+        {
+            log(&format!("设置页面通信失败: {e}"));
         }
     }
 
@@ -1515,7 +1678,11 @@ impl Ui {
                 // 「添加目录」触发系统选择器；index 随回调返回，页面会把选中的路径追加到列表
                 let index: usize = url::Url::parse(url)
                     .ok()
-                    .and_then(|u| u.query_pairs().find(|(k, _)| k == "index").and_then(|(_, v)| v.parse().ok()))
+                    .and_then(|u| {
+                        u.query_pairs()
+                            .find(|(k, _)| k == "index")
+                            .and_then(|(_, v)| v.parse().ok())
+                    })
                     .unwrap_or(0);
                 let start = self
                     .cfg
@@ -1599,7 +1766,7 @@ impl Ui {
                 .build(target)?;
             let webview = WebViewBuilder::new()
                 .with_url(url.as_str())
-                .with_initialization_script(&inject_js(self.cfg.lang))
+                .with_initialization_script(inject_js(self.cfg.lang))
                 .with_navigation_handler(intercept(self.proxy.clone(), UserEvent::FullviewNav))
                 .with_custom_protocol(
                     "doc-reader".into(),
@@ -1638,12 +1805,42 @@ impl Ui {
         }
         let lang = self.cfg.lang;
         let menu = Menu::new();
-        let open = MenuItem::with_id("docdesk.open", docdesk::i18n::tr(lang, "tray.open"), true, None);
-        let settings = MenuItem::with_id("docdesk.settings", docdesk::i18n::tr(lang, "tray.settings"), true, None);
-        let about = MenuItem::with_id("docdesk.about", docdesk::i18n::tr(lang, "tray.about"), true, None);
-        let check_updates = MenuItem::with_id("docdesk.check-updates", docdesk::i18n::tr(lang, "tray.checkUpdates"), true, None);
-        let update_item = MenuItem::with_id("docdesk.update", self.update_menu_text(), self.update_notice.is_some(), None);
-        let quit = MenuItem::with_id("docdesk.quit", docdesk::i18n::tr(lang, "tray.quit"), true, None);
+        let open = MenuItem::with_id(
+            "docdesk.open",
+            docdesk::i18n::tr(lang, "tray.open"),
+            true,
+            None,
+        );
+        let settings = MenuItem::with_id(
+            "docdesk.settings",
+            docdesk::i18n::tr(lang, "tray.settings"),
+            true,
+            None,
+        );
+        let about = MenuItem::with_id(
+            "docdesk.about",
+            docdesk::i18n::tr(lang, "tray.about"),
+            true,
+            None,
+        );
+        let check_updates = MenuItem::with_id(
+            "docdesk.check-updates",
+            docdesk::i18n::tr(lang, "tray.checkUpdates"),
+            true,
+            None,
+        );
+        let update_item = MenuItem::with_id(
+            "docdesk.update",
+            self.update_menu_text(),
+            self.update_notice.is_some(),
+            None,
+        );
+        let quit = MenuItem::with_id(
+            "docdesk.quit",
+            docdesk::i18n::tr(lang, "tray.quit"),
+            true,
+            None,
+        );
         menu.append(&open).context("添加托盘菜单项失败")?;
         menu.append(&settings).context("添加托盘菜单项失败")?;
         menu.append(&about).context("添加托盘菜单项失败")?;
@@ -1666,19 +1863,31 @@ impl Ui {
 
     fn update_menu_text(&self) -> String {
         match &self.update_notice {
-            Some(release) => docdesk::i18n::trf(self.cfg.lang, "tray.updateAvailable", &[&release.version]),
-            None if matches!(&self.update_view, UpdateView::Current) => docdesk::i18n::tr(self.cfg.lang, "tray.upToDate").into(),
-            None if matches!(&self.update_view, UpdateView::Checking) => docdesk::i18n::tr(self.cfg.lang, "tray.checking").into(),
+            Some(release) => {
+                docdesk::i18n::trf(self.cfg.lang, "tray.updateAvailable", &[&release.version])
+            }
+            None if matches!(&self.update_view, UpdateView::Current) => {
+                docdesk::i18n::tr(self.cfg.lang, "tray.upToDate").into()
+            }
+            None if matches!(&self.update_view, UpdateView::Checking) => {
+                docdesk::i18n::tr(self.cfg.lang, "tray.checking").into()
+            }
             None => docdesk::i18n::tr(self.cfg.lang, "tray.updateUnknown").into(),
         }
     }
 
     fn update_status_text(&self) -> String {
         match &self.update_view {
-            UpdateView::NotChecked => docdesk::i18n::tr(self.cfg.lang, "about.update.notChecked").into(),
-            UpdateView::Checking => docdesk::i18n::tr(self.cfg.lang, "about.update.checking").into(),
+            UpdateView::NotChecked => {
+                docdesk::i18n::tr(self.cfg.lang, "about.update.notChecked").into()
+            }
+            UpdateView::Checking => {
+                docdesk::i18n::tr(self.cfg.lang, "about.update.checking").into()
+            }
             UpdateView::Current => docdesk::i18n::tr(self.cfg.lang, "about.update.current").into(),
-            UpdateView::Available(version) => docdesk::i18n::trf(self.cfg.lang, "about.update.available", &[version]),
+            UpdateView::Available(version) => {
+                docdesk::i18n::trf(self.cfg.lang, "about.update.available", &[version])
+            }
             UpdateView::Failed => docdesk::i18n::tr(self.cfg.lang, "about.update.failed").into(),
         }
     }
@@ -1694,7 +1903,8 @@ impl Ui {
 
     fn refresh_about_update_status(&self) {
         if let Some(about) = &self.about {
-            let text = serde_json::to_string(&self.update_status_text()).unwrap_or_else(|_| "\"\"".into());
+            let text =
+                serde_json::to_string(&self.update_status_text()).unwrap_or_else(|_| "\"\"".into());
             if let Err(error) = about._webview.evaluate_script(&format!(
                 "document.getElementById('update-status').textContent = {text};"
             )) {
@@ -1705,18 +1915,24 @@ impl Ui {
 
     fn start_manual_update_check(&mut self) {
         self.set_update_view(UpdateView::Checking);
-        send_update_check(self.proxy.clone(), self.update_cache_path.clone(), true, true);
+        send_update_check(
+            self.proxy.clone(),
+            self.update_cache_path.clone(),
+            true,
+            true,
+        );
     }
 
     fn refresh_indexed_data(&mut self) {
-        const SCRIPT: &str = "window.__docDeskRefreshIndexedData && window.__docDeskRefreshIndexedData()";
+        const SCRIPT: &str =
+            "window.__docDeskRefreshIndexedData && window.__docDeskRefreshIndexedData()";
         if let Err(error) = self.webview.evaluate_script(SCRIPT) {
             log(&format!("通知主页面刷新索引数据失败: {error}"));
         }
-        if let Some(fullview) = &self.fullview {
-            if let Err(error) = fullview.webview.evaluate_script(SCRIPT) {
-                log(&format!("通知全屏页面刷新索引数据失败: {error}"));
-            }
+        if let Some(fullview) = &self.fullview
+            && let Err(error) = fullview.webview.evaluate_script(SCRIPT)
+        {
+            log(&format!("通知全屏页面刷新索引数据失败: {error}"));
         }
     }
 
@@ -1731,7 +1947,11 @@ impl Ui {
         }
     }
 
-    fn handle_update_result(&mut self, manual: bool, result: std::result::Result<CheckOutcome, String>) {
+    fn handle_update_result(
+        &mut self,
+        manual: bool,
+        result: std::result::Result<CheckOutcome, String>,
+    ) {
         match result {
             Ok(CheckOutcome::Available(release)) => {
                 let version = release.version.clone();
@@ -1744,7 +1964,11 @@ impl Ui {
             }
             Err(error) => {
                 log(&format!("检查更新失败: {error}"));
-                self.set_update_view(if manual { UpdateView::Failed } else { UpdateView::NotChecked });
+                self.set_update_view(if manual {
+                    UpdateView::Failed
+                } else {
+                    UpdateView::NotChecked
+                });
             }
         }
     }
@@ -1774,7 +1998,11 @@ impl Ui {
     }
 
     #[cfg(target_os = "linux")]
-    fn handle_tray_icon(&mut self, event: TrayIconEvent, target: &EventLoopWindowTarget<UserEvent>) {
+    fn handle_tray_icon(
+        &mut self,
+        event: TrayIconEvent,
+        target: &EventLoopWindowTarget<UserEvent>,
+    ) {
         if let TrayIconEvent::Click {
             button: MouseButton::Left,
             button_state: MouseButtonState::Up,
@@ -1799,8 +2027,13 @@ impl Ui {
                 .with_inner_size(LogicalSize::new(420.0, 220.0))
                 .with_resizable(false)
                 .build(target)?;
-            let webview = WebViewBuilder::new().with_html(&about_html(lang, &update_status)).build(&window)?;
-            Ok(AboutWindow { window, _webview: webview })
+            let webview = WebViewBuilder::new()
+                .with_html(about_html(lang, &update_status))
+                .build(&window)?;
+            Ok(AboutWindow {
+                window,
+                _webview: webview,
+            })
         })();
         match result {
             Ok(about) => self.about = Some(about),
@@ -1808,7 +2041,12 @@ impl Ui {
         }
     }
 
-    fn handle(&mut self, event: UserEvent, target: &EventLoopWindowTarget<UserEvent>, control_flow: &mut ControlFlow) {
+    fn handle(
+        &mut self,
+        event: UserEvent,
+        target: &EventLoopWindowTarget<UserEvent>,
+        control_flow: &mut ControlFlow,
+    ) {
         match event {
             #[cfg(target_os = "linux")]
             UserEvent::TrayIcon(event) => self.handle_tray_icon(event, target),
@@ -1825,7 +2063,9 @@ impl Ui {
                 _ => {}
             },
             UserEvent::UpdateCheckStarted => self.set_update_view(UpdateView::Checking),
-            UserEvent::UpdateCheckCompleted { manual, result } => self.handle_update_result(manual, result),
+            UserEvent::UpdateCheckCompleted { manual, result } => {
+                self.handle_update_result(manual, result)
+            }
             UserEvent::IndexChanged => self.refresh_indexed_data(),
             UserEvent::Reload(url) => {
                 if let Err(e) = self.webview.load_url(&url) {
@@ -1839,7 +2079,9 @@ impl Ui {
                 } else if url.trim_start_matches(APP_SCHEME).starts_with("fullview") {
                     if self.window.fullscreen().is_some() {
                         // 主窗口已是全屏：直接在主窗口内切换为内容区模式，避免再开一个全屏窗口（macOS 会表现为两个窗口）
-                        let _ = self.webview.evaluate_script("window.__contentFs && window.__contentFs(true)");
+                        let _ = self
+                            .webview
+                            .evaluate_script("window.__contentFs && window.__contentFs(true)");
                     } else {
                         let path = query_value(&url, "path").unwrap_or_default();
                         self.open_fullview(target, &path);
@@ -1850,7 +2092,10 @@ impl Ui {
             }
             UserEvent::SettingsNav(url) => self.on_settings_nav(&url),
             UserEvent::FullviewNav(url) => {
-                if url.trim_start_matches(APP_SCHEME).starts_with("fullview-close") {
+                if url
+                    .trim_start_matches(APP_SCHEME)
+                    .starts_with("fullview-close")
+                {
                     self.close_fullview();
                 }
             }
@@ -1867,7 +2112,9 @@ impl Ui {
                         );
                     }
                     1 => {
-                        let _ = self.webview.evaluate_script("document.getElementById('fullscreen').click()");
+                        let _ = self
+                            .webview
+                            .evaluate_script("document.getElementById('fullscreen').click()");
                     }
                     2 => match &self.fullview {
                         Some(fv) => {
@@ -1885,7 +2132,9 @@ impl Ui {
                     }
                     6 => {
                         // 打开含 Mermaid 流程图的文档
-                        let _ = self.webview.evaluate_script("showFile(NODE_BY_PATH.get('docs/TVO-10949/draft/HLD.md'))");
+                        let _ = self.webview.evaluate_script(
+                            "showFile(NODE_BY_PATH.get('docs/TVO-10949/draft/HLD.md'))",
+                        );
                     }
                     8 => {
                         // 逐个解析 HLD.md 里的 Mermaid 代码块，记录每个的错误信息（结果存到 window.__mm）
@@ -1920,7 +2169,9 @@ impl Ui {
                     }
                     10 => {
                         // 内容区最大化：点击工具栏「最大化」
-                        let _ = self.webview.evaluate_script("document.getElementById('max').click()");
+                        let _ = self
+                            .webview
+                            .evaluate_script("document.getElementById('max').click()");
                     }
                     11 => {
                         let js = "JSON.stringify({max: document.body.classList.contains('max'), sidebarHidden: getComputedStyle(document.getElementById('sidebar')).display === 'none', headerHidden: getComputedStyle(document.querySelector('header')).display === 'none', viewerShown: getComputedStyle(document.getElementById('viewer')).display !== 'none', btn: document.getElementById('max').textContent})";
@@ -1930,7 +2181,9 @@ impl Ui {
                     }
                     12 => {
                         // 再点一次还原
-                        let _ = self.webview.evaluate_script("document.getElementById('max').click()");
+                        let _ = self
+                            .webview
+                            .evaluate_script("document.getElementById('max').click()");
                     }
                     13 => {
                         // 文件列表：图标模式 / 列表模式 / 隐藏与显示
@@ -1945,9 +2198,12 @@ impl Ui {
                         let _ = self.webview.evaluate_script(js);
                     }
                     15 => {
-                        let _ = self.webview.evaluate_script_with_callback("String(window.__saveTest)", |r| {
-                            log(&format!("[调试] 保存协议: {r}"));
-                        });
+                        let _ = self.webview.evaluate_script_with_callback(
+                            "String(window.__saveTest)",
+                            |r| {
+                                log(&format!("[调试] 保存协议: {r}"));
+                            },
+                        );
                     }
                     16 => {
                         // 编辑流程：修改后切换文档弹出确认框；「放弃修改」后继续切换（测试不写入文件）
@@ -1969,9 +2225,12 @@ impl Ui {
                         let _ = self.webview.evaluate_script(js);
                     }
                     19 => {
-                        let _ = self.webview.evaluate_script_with_callback("String(window.__opTest)", |r| {
-                            log(&format!("[调试] 文件管理: {r}"));
-                        });
+                        let _ = self.webview.evaluate_script_with_callback(
+                            "String(window.__opTest)",
+                            |r| {
+                                log(&format!("[调试] 文件管理: {r}"));
+                            },
+                        );
                     }
                     20 => {
                         // 最近浏览 / 收藏随文件操作同步：改名（目录移动）、删除、清理已不存在的根目录记录；测试后还原
@@ -1979,9 +2238,12 @@ impl Ui {
                         let _ = self.webview.evaluate_script(js);
                     }
                     21 => {
-                        let _ = self.webview.evaluate_script_with_callback("String(window.__listSync)", |r| {
-                            log(&format!("[调试] 收藏/最近同步: {r}"));
-                        });
+                        let _ = self.webview.evaluate_script_with_callback(
+                            "String(window.__listSync)",
+                            |r| {
+                                log(&format!("[调试] 收藏/最近同步: {r}"));
+                            },
+                        );
                     }
                     22 => {
                         // 图标视图 + 列表高度压到很小
@@ -2027,7 +2289,11 @@ fn main() {
         log(&format!("启动失败: {e:#}"));
         rfd::MessageDialog::new()
             .set_title(APP_TITLE)
-            .set_description(docdesk::i18n::trf(docdesk::i18n::system_lang(), "dlg.startFail", &[&format!("{e:#}")]))
+            .set_description(docdesk::i18n::trf(
+                docdesk::i18n::system_lang(),
+                "dlg.startFail",
+                &[&format!("{e:#}")],
+            ))
             .set_level(rfd::MessageLevel::Error)
             .show();
     }
@@ -2053,7 +2319,10 @@ fn run() -> Result<()> {
         match config::persist_language(&cfg.config_path, cfg.lang) {
             Ok(()) => {
                 cfg.lang_setting = Some(cfg.lang);
-                log(&format!("首次启动，已按系统语言设置界面语言: {}", cfg.lang.code()));
+                log(&format!(
+                    "首次启动，已按系统语言设置界面语言: {}",
+                    cfg.lang.code()
+                ));
             }
             Err(e) => log(&format!("警告: 无法保存语言设置: {e:#}")),
         }
@@ -2100,19 +2369,23 @@ fn run() -> Result<()> {
     let active_reads = Arc::new(AtomicUsize::new(0));
     let self_changes = SelfChangeRegistry::default();
     // 收藏与最近浏览：保存在用户数据目录的 SQLite 数据库中，更新应用不会丢失
-    let shared_store: SharedStore = Arc::new(Mutex::new(match store::default_path().and_then(|p| {
-        log(&format!("数据库: {}", p.display()));
-        Store::open(&p)
-    }) {
-        Ok(s) => Some(s),
-        Err(e) => {
-            log(&format!("警告: 无法打开数据库，收藏与最近浏览本次不会保存: {e:#}"));
-            None
-        }
-    }));
+    let shared_store: SharedStore = Arc::new(Mutex::new(
+        match store::default_path().and_then(|p| {
+            log(&format!("数据库: {}", p.display()));
+            Store::open(&p)
+        }) {
+            Ok(s) => Some(s),
+            Err(e) => {
+                log(&format!(
+                    "警告: 无法打开数据库，收藏与最近浏览本次不会保存: {e:#}"
+                ));
+                None
+            }
+        },
+    ));
     log_startup_profile(startup_profile, startup_started, "收藏数据库打开完成");
     let base = WebViewBuilder::new()
-        .with_initialization_script(&inject_js(cfg.lang))
+        .with_initialization_script(inject_js(cfg.lang))
         .with_navigation_handler(intercept(proxy.clone(), UserEvent::MainNav))
         .with_custom_protocol(
             "doc-reader".into(),
@@ -2129,7 +2402,7 @@ fn run() -> Result<()> {
     let webview = if root_set {
         base.with_url(&start_url)
     } else {
-        base.with_html(&placeholder_html(cfg.lang))
+        base.with_html(placeholder_html(cfg.lang))
     }
     .build(&window)?;
     log_startup_profile(startup_profile, startup_started, "WebView 创建完成");
@@ -2167,7 +2440,12 @@ fn run() -> Result<()> {
 
     let update_cache_path = config::app_data_dir()?.join(docdesk::update::CACHE_FILE_NAME);
     let (update_tx, update_rx) = mpsc::channel::<Config>();
-    spawn_update_scheduler(cfg.clone(), update_rx, proxy.clone(), update_cache_path.clone());
+    spawn_update_scheduler(
+        cfg.clone(),
+        update_rx,
+        proxy.clone(),
+        update_cache_path.clone(),
+    );
 
     let mut ui = Ui {
         cfg,
@@ -2246,7 +2524,13 @@ mod tests {
             .append_pair("logDir", "/tmp/logs dir")
             .finish();
         let input = settings_from_url(&format!("app://save?{q}")).unwrap();
-        assert_eq!(input.roots, vec!["/Users/a b/中文 目录".to_string(), "/tmp/second".to_string()]);
+        assert_eq!(
+            input.roots,
+            vec![
+                "/Users/a b/中文 目录".to_string(),
+                "/tmp/second".to_string()
+            ]
+        );
         assert_eq!(input.interval_minutes, 30);
         assert_eq!(input.theme, "dark");
         assert_eq!(input.max_size_kb, 256);
