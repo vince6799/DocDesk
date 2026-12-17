@@ -147,12 +147,14 @@ button:disabled{opacity:.5;cursor:default;filter:none}
 <section id="panel-data" class="settings-panel" role="tabpanel" aria-labelledby="tab-data" tabindex="0" hidden>
 
 <div class="field">
-  <label for="logdir" data-i18n="s.logdir">日志目录</label>
+  <label data-i18n="s.logdir">日志目录</label>
+  <label class="check-row"><input id="logSystem" name="logmode" type="radio" value="system"><span data-i18n="s.logdir.system">系统默认</span></label>
+  <label class="check-row"><input id="logCustom" name="logmode" type="radio" value="custom"><span data-i18n="s.logdir.custom">自定义</span></label>
   <div class="row">
     <input id="logdir" type="text" spellcheck="false">
     <button id="pickLog" type="button" data-i18n="s.pick">选择…</button>
   </div>
-  <div class="hint" data-i18n="s.logdir.hint">留空或填 system 使用系统默认日志目录。修改后立即写入新目录。</div>
+  <div class="hint" data-i18n="s.logdir.hint">系统默认使用上方显示的目录。自定义时目录必须可写，没有权限时会提示重新选择。</div>
 </div>
 
 <div class="field">
@@ -232,8 +234,19 @@ function fill(v) {
   $("exts").value = v.extensions;
   $("exclude").value = v.exclude || "";
   updateExcludeCount();
-  $("logdir").value = v.logDir;
+  logCustomPath = v.logDirMode === "custom" ? v.logDir : "";
+  applyLogMode(v.logDirMode !== "custom");
   $("recent").value = v.recentMax;
+}
+// 日志目录：系统默认（只读显示实际路径）或自定义（可编辑、可选择）
+let logCustomPath = "";
+const logIsSystem = () => $("logSystem").checked;
+function applyLogMode(system) {
+  $("logSystem").checked = system;
+  $("logCustom").checked = !system;
+  $("logdir").readOnly = system;
+  $("pickLog").disabled = system;
+  $("logdir").value = system ? INIT.systemLogDir : logCustomPath;
 }
 function updateExcludeCount() {
   const names = [...new Set($("exclude").value.split(/\r?\n/).map((name) => name.trim()).filter(Boolean))];
@@ -284,10 +297,14 @@ $("exclude").oninput = updateExcludeCount;
 
 $("cancel").onclick = () => go("cancel");
 $("pickLog").onclick = () => go("pick-log");
+$("logSystem").onchange = () => applyLogMode(true);
+$("logCustom").onchange = () => applyLogMode(false);
+$("logdir").oninput = () => { logCustomPath = $("logdir").value; };
 $("save").onclick = () => {
   msg(T("s.saving"));
   const excludeNames = [...new Set($("exclude").value.split(/\r?\n/).map((name) => name.trim()).filter(Boolean))];
   if (excludeNames.length > MAX_EXCLUDES) { msg(T("s.exclude.limit", MAX_EXCLUDES), "err"); return; }
+  if (!logIsSystem() && !$("logdir").value.trim()) { msg(T("s.logdir.empty"), "err"); return; }
   go("save", {
     // 参数名必须与 docdesk-ui.rs 解析的 root 一致（每个目录一个 root 参数）
     root: roots.map((r) => r.trim()).filter((r) => r.length > 0),
@@ -296,7 +313,8 @@ $("save").onclick = () => {
     maxSizeKb: $("maxsize").value,
     extensions: $("exts").value,
     exclude: excludeNames.join("\n"),
-    logDir: $("logdir").value.trim(),
+    // 系统默认时传 system，由 Rust 端解析为实际路径
+    logDir: logIsSystem() ? "system" : $("logdir").value.trim(),
     recentMax: $("recent").value,
     language: $("language").value,
     closeBehavior: $("closeBehavior").value,
@@ -314,7 +332,7 @@ window.onRootPicked = (_index, path) => {
   renderRoots();
 };
 window.onSaveResult = (ok, text) => msg(text, ok ? "ok" : "err");
-window.onLogDirPicked = (path) => { if (path) $("logdir").value = path; };
+window.onLogDirPicked = (path) => { if (path) { logCustomPath = path; applyLogMode(false); } };
 </script>
 </body>
 </html>

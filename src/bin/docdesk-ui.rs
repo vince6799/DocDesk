@@ -351,6 +351,13 @@ fn log_startup_profile(enabled: bool, started: Instant, stage: &str) {
 }
 
 fn reply(status: u16, content_type: &str, body: Vec<u8>) -> Response<Cow<'static, [u8]>> {
+    // 错误响应记录正文前 300 字符，便于定位是哪个请求失败
+    if status >= 400 {
+        let preview: String = String::from_utf8_lossy(&body).chars().take(300).collect();
+        log(&format!(
+            "协议响应 HTTP {status}（{content_type}）: {preview}"
+        ));
+    }
     Response::builder()
         .status(status)
         .header("Content-Type", content_type)
@@ -1613,6 +1620,8 @@ impl Ui {
             "extensions": self.cfg.extensions.iter().cloned().collect::<Vec<_>>().join(", "),
             "exclude": extra_excludes.join("\n"),
             "logDir": self.cfg.log_dir.to_string_lossy(),
+            "logDirMode": if docdesk::config::system_log_dir().ok().as_ref() == Some(&self.cfg.log_dir) { "system" } else { "custom" },
+            "systemLogDir": docdesk::config::system_log_dir().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default(),
             "language": self.cfg.lang_setting.map(|l| l.code()).unwrap_or("auto"),
             "closeBehavior": self.cfg.close_behavior.as_str(),
             "checkUpdates": self.cfg.check_updates,
@@ -1707,6 +1716,34 @@ impl Ui {
         }
     }
 
+    /// 日志目录没有写入权限：弹窗提示，并让用户选择一个可写目录（选中后填入设置表单）
+    fn pick_writable_log_dir(&self, bad: &std::path::Path) {
+        let lang = self.cfg.lang;
+        let shown = bad.to_string_lossy().into_owned();
+        rfd::MessageDialog::new()
+            .set_title(APP_TITLE)
+            .set_description(docdesk::i18n::trf(
+                lang,
+                "dlg.logDirNotWritable",
+                &[shown.as_str()],
+            ))
+            .set_level(rfd::MessageLevel::Warning)
+            .show();
+        let start = bad
+            .ancestors()
+            .find(|p| p.is_dir())
+            .map(std::path::Path::to_path_buf)
+            .or_else(dirs::home_dir)
+            .unwrap_or_default();
+        if let Some(p) = rfd::FileDialog::new().set_directory(&start).pick_folder() {
+            let js = format!(
+                "onLogDirPicked({})",
+                serde_json::to_string(&p.to_string_lossy()).unwrap_or_default()
+            );
+            self.eval_settings(&js);
+        }
+    }
+
     fn save_settings(&mut self, url: &str) {
         let result: Result<Config> = (|| {
             let input = settings_from_url(url)?;
@@ -1724,7 +1761,15 @@ impl Ui {
                         log(&format!("切换日志目录失败: {e:#}"));
                     }
                 }
-                log(&format!("设置已保存到 {}", new_cfg.config_path.display()));
+                log(&format!(
+                    "设置已保存到 {}：根目录 {} 个，间隔 {} 分钟，语言 {}，日志目录 {}，自动检查更新 {}",
+                    new_cfg.config_path.display(),
+                    new_cfg.roots.len(),
+                    new_cfg.interval.as_secs() / 60,
+                    new_cfg.lang.code(),
+                    new_cfg.log_dir.display(),
+                    new_cfg.check_updates
+                ));
                 self.cfg = new_cfg.clone();
                 if let Ok(mut g) = self.shared_cfg.lock() {
                     *g = new_cfg.clone();
@@ -1742,6 +1787,10 @@ impl Ui {
                 self.settings = None;
             }
             Err(e) => {
+                if let Some(bad) = e.downcast_ref::<docdesk::config::LogDirNotWritable>() {
+                    let bad_path = bad.path.clone();
+                    self.pick_writable_log_dir(&bad_path);
+                }
                 let text = format!("{e:#}");
                 let js = format!(
                     "onSaveResult(false, {})",
@@ -1964,7 +2013,7 @@ impl Ui {
                 self.set_update_view(UpdateView::Current);
             }
             Err(error) => {
-                log(&format!("检查更新失败: {error}"));
+                log(&format!("检查更新失败: {error:#}"));
                 self.set_update_view(if manual {
                     UpdateView::Failed
                 } else {
@@ -2287,6 +2336,7 @@ impl Ui {
 }
 
 fn main() {
+    docdesk::install_panic_log();
     // GUI 程序没有终端可以显示错误，启动失败时用原生弹窗提示
     if let Err(e) = run() {
         log(&format!("启动失败: {e:#}"));
@@ -2333,6 +2383,7 @@ fn run() -> Result<()> {
     if let Err(e) = docdesk::init_log(&cfg.log_dir) {
         log(&format!("警告: {e:#}（日志仅输出到终端）"));
     }
+    docdesk::log_environment(&cfg);
     for r in &cfg.roots {
         log(&format!("根目录 [{}]: {}", r.label, r.path.display()));
     }

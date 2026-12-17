@@ -300,7 +300,10 @@ impl Scanner<'_> {
     fn dir(&mut self, path: &Path, rel: &str, name: String) -> Option<Node> {
         let mut entries: Vec<fs::DirEntry> = match fs::read_dir(path) {
             Ok(rd) => rd.filter_map(|e| e.ok()).collect(),
-            Err(_) => Vec::new(),
+            Err(e) => {
+                crate::log(&format!("无法读取目录 {}: {e}", path.display()));
+                Vec::new()
+            }
         };
         // 目录在前，其次按名称（忽略大小写）排序
         entries.sort_by_cached_key(|e| {
@@ -382,6 +385,7 @@ impl Scanner<'_> {
         let data = match fs::read(path) {
             Ok(d) => d,
             Err(e) => {
+                crate::log(&format!("读取文件失败 {}: {e}", path.display()));
                 node.note = Some(crate::i18n::trf(
                     self.cfg.lang,
                     "note.readFail",
@@ -649,7 +653,17 @@ pub fn shallow_tree(cfg: &Config) -> Node {
         })
         .collect();
     if roots.len() == 1 {
-        return roots.pop().unwrap();
+        // 单根目录：根节点直接读取第一层，子目录保持 lazy
+        let mut root = roots.pop().unwrap();
+        root.lazy = false;
+        root.children = match list_children(cfg, &root.path) {
+            Ok(children) => children,
+            Err(e) => {
+                crate::log(&format!("读取根目录失败: {e:#}"));
+                Vec::new()
+            }
+        };
+        return root;
     }
     Node {
         name: String::new(),

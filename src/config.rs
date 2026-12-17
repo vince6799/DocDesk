@@ -386,6 +386,45 @@ pub fn system_log_dir() -> Result<PathBuf> {
     dir.context("无法确定系统日志目录")
 }
 
+/// 日志目录设置中表示「系统默认」的取值（配置文件 log-dir 与设置表单共用）
+pub const LOG_DIR_SYSTEM: &str = "system";
+
+/// 日志目录不可写。携带路径与本地化提示，界面据此提示用户重新选择目录。
+#[derive(Debug)]
+pub struct LogDirNotWritable {
+    pub path: PathBuf,
+    pub message: String,
+}
+
+impl std::fmt::Display for LogDirNotWritable {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for LogDirNotWritable {}
+
+/// 确认目录可以写入：不存在则创建，然后写入并删除一个探测文件。
+/// 失败时返回 [`LogDirNotWritable`]，调用方可用 `downcast_ref` 识别。
+pub fn ensure_log_dir_writable(dir: &Path, lang: Lang) -> Result<()> {
+    let probe = || -> std::io::Result<()> {
+        fs::create_dir_all(dir)?;
+        // 探测文件名需唯一：并行调用（如多线程/并行测试）不能互相删除对方的文件
+        static PROBE_SEQ: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let seq = PROBE_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let file = dir.join(format!(".docdesk-write-test-{}-{seq}", std::process::id()));
+        fs::write(&file, b"")?;
+        fs::remove_file(&file)
+    };
+    match probe() {
+        Ok(()) => Ok(()),
+        Err(_) => Err(anyhow::Error::new(LogDirNotWritable {
+            path: dir.to_path_buf(),
+            message: i18n::trf(lang, "err.logDirNotWritable", &[&dir.to_string_lossy()]),
+        })),
+    }
+}
+
 /// UI 设置面板提交的值（字符串形式，便于直接来自前端表单）
 #[derive(Debug, Deserialize)]
 pub struct SettingsInput {
@@ -711,9 +750,10 @@ impl Config {
         let exclude = normalize_excludes(input.exclude.lines().map(str::to_string), lang)?;
         let log_dir = match input.log_dir.trim() {
             "" => exe_dir(),
-            "system" => system_log_dir()?,
+            LOG_DIR_SYSTEM => system_log_dir()?,
             p => absolute(PathBuf::from(p))?,
         };
+        ensure_log_dir_writable(&log_dir, lang)?;
 
         // 默认输出位置跟随根目录；自定义过输出路径则保持不变
         let output = if self.output.as_os_str().is_empty()
@@ -769,8 +809,13 @@ impl Config {
             recent_max: (self.recent_max != DEFAULT_RECENT_MAX).then_some(self.recent_max),
             extensions: Some(extensions),
             exclude: (!extra_exclude.is_empty()).then_some(extra_exclude),
-            log_dir: (self.log_dir != exe_dir())
-                .then(|| self.log_dir.to_string_lossy().into_owned()),
+            log_dir: if system_log_dir().ok().as_ref() == Some(&self.log_dir) {
+                Some(LOG_DIR_SYSTEM.to_string())
+            } else if self.log_dir != exe_dir() {
+                Some(self.log_dir.to_string_lossy().into_owned())
+            } else {
+                None
+            },
             // 始终保存实际使用的语言：未设置时保存的是侦测到的系统语言，之后不再重新侦测
             language: Some(self.lang.code().to_string()),
             close_behavior: Some(self.close_behavior),
@@ -789,6 +834,18 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 每次调用返回唯一的临时目录路径，避免并行测试互相删除对方的目录
+    fn unique_dir(name: &str) -> PathBuf {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static COUNTER: AtomicUsize = AtomicUsize::new(0);
+        let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        std::env::temp_dir().join(format!("docdesk-{name}-{}-{n}-{nanos}", std::process::id()))
+    }
 
     fn default_exts() -> HashSet<String> {
         normalize_extensions(DEFAULT_EXTENSIONS).unwrap()
@@ -843,7 +900,7 @@ mod tests {
 
     #[test]
     fn labels_are_unique_and_limit_enforced() {
-        let base_dir = std::env::temp_dir().join(format!("docdesk-roots-{}", std::process::id()));
+        let base_dir = unique_dir("roots");
         let mut dirs = Vec::new();
         for i in 0..(MAX_ROOTS + 1) {
             let d = base_dir.join(format!("g{i}")).join("docs");
@@ -916,6 +973,23 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn rejects_unwritable_log_dir() {
+        use std::os::unix::fs::PermissionsExt;
+        // 注意：以 root 运行时只读目录仍可写，此测试会失败
+        let dir = unique_dir("logdir");
+        fs::create_dir_all(&dir).unwrap();
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o555)).unwrap();
+        let cfg = base(&dir);
+        let mut inp = input(dir.to_str().unwrap(), 60, "auto", 512);
+        inp.log_dir = dir.join("logs").to_string_lossy().into_owned();
+        let err = cfg.with_settings(&inp).unwrap_err();
+        assert!(err.downcast_ref::<LogDirNotWritable>().is_some());
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o755)).unwrap();
+        let _ = fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn normalizes_extension_inputs() {
         let set = normalize_extensions(["*.MD, .csv ,txt；html"]).unwrap();
@@ -939,7 +1013,7 @@ mod tests {
 
     #[test]
     fn copy_dir_all_copies_nested_files() {
-        let base = std::env::temp_dir().join(format!("docdesk-copy-{}", std::process::id()));
+        let base = unique_dir("copy");
         let _ = fs::remove_dir_all(&base);
         let src = base.join("old");
         fs::create_dir_all(src.join("sub")).unwrap();
@@ -960,7 +1034,7 @@ mod tests {
 
     #[test]
     fn persist_language_only_touches_the_language_line() {
-        let dir = std::env::temp_dir().join(format!("docdesk-lang-{}", std::process::id()));
+        let dir = unique_dir("lang");
         fs::create_dir_all(&dir).unwrap();
         let path = dir.join("docdesk.toml");
 
@@ -992,7 +1066,7 @@ mod tests {
 
     #[test]
     fn save_then_resolve_roundtrip() {
-        let root = std::env::temp_dir().join(format!("docdesk-test-{}", std::process::id()));
+        let root = unique_dir("test");
         fs::create_dir_all(&root).unwrap();
         let mut cfg = base(&root);
         cfg.config_path = root.join("docdesk-test.toml");

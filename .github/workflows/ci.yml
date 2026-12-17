@@ -59,4 +59,4 @@ jobs:
             libayatana-appindicator3-dev librsvg2-dev
 
       - name: Build & Run Tests
-        run: cargo test --locked --bins
+        run: cargo test --locked

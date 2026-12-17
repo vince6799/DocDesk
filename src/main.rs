@@ -5,11 +5,13 @@ use docdesk::config::{self, Cli};
 use docdesk::{index, log, watch_loop};
 
 fn main() -> Result<()> {
+    docdesk::install_panic_log();
     let cli = Cli::parse();
     let cfg = config::resolve(cli)?;
     if let Err(e) = docdesk::init_log(&cfg.log_dir) {
         eprintln!("警告: {e:#}（日志仅输出到终端）");
     }
+    docdesk::log_environment(&cfg);
     if !cfg.root_is_set() {
         anyhow::bail!("未设置索引根目录：请使用 --root 或在 docdesk.toml 中设置 root");
     }

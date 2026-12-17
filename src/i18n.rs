@@ -1087,12 +1087,26 @@ const STRINGS: &[(&str, [&str; 4])] = &[
         ["日志目录", "日誌目錄", "Log folder", "ログフォルダ"],
     ),
     (
+        "s.logdir.system",
+        ["系统默认", "系統預設", "System default", "システム既定"],
+    ),
+    ("s.logdir.custom", ["自定义", "自訂", "Custom", "カスタム"]),
+    (
+        "s.logdir.empty",
+        [
+            "请选择或填写日志目录",
+            "請選擇或填寫日誌目錄",
+            "Choose or enter a log folder.",
+            "ログフォルダを選択または入力してください。",
+        ],
+    ),
+    (
         "s.logdir.hint",
         [
-            "留空或填 system 使用系统默认日志目录。修改后立即写入新目录。",
-            "留空或填 system 使用系統預設日誌目錄。變更後立即寫入新目錄。",
-            "Leave empty or enter \"system\" for the default log folder. Changes apply immediately.",
-            "空欄または system で既定のログフォルダを使用します。変更後すぐに新しいフォルダへ書き込みます。",
+            "系统默认使用上方显示的目录。自定义时目录必须可写，没有权限时会提示重新选择。",
+            "系統預設使用上方顯示的目錄。自訂時目錄必須可寫，沒有權限時會提示重新選擇。",
+            "The default uses the folder shown above. A custom folder must be writable; you will be asked to pick another one if it is not.",
+            "既定は上に表示されたフォルダを使用します。カスタムの場合は書き込み可能なフォルダが必要です。権限がない場合は別のフォルダを選択するよう促されます。",
         ],
     ),
     (
@@ -1127,6 +1141,15 @@ const STRINGS: &[(&str, [&str; 4])] = &[
             "尚未設定索引根目錄。<br>請點擊右上角 ⚙ 設定，選擇要索引的資料夾。",
             "No index folder is set.<br>Click ⚙ at the top right to choose the folders to index.",
             "インデックスするフォルダが未設定です。<br>右上の ⚙ から設定してください。",
+        ],
+    ),
+    (
+        "dlg.logDirNotWritable",
+        [
+            "日志目录没有写入权限：\n{0}\n\n请选择一个可写的目录。",
+            "日誌目錄沒有寫入權限：\n{0}\n\n請選擇一個可寫的目錄。",
+            "The log folder is not writable:\n{0}\n\nPlease choose a folder you can write to.",
+            "ログフォルダに書き込み権限がありません：\n{0}\n\n書き込み可能なフォルダを選択してください。",
         ],
     ),
     (
@@ -1176,6 +1199,15 @@ const STRINGS: &[(&str, [&str; 4])] = &[
         ],
     ),
     // ---- 设置校验错误 ----
+    (
+        "err.logDirNotWritable",
+        [
+            "日志目录不可写：{0}，请选择其他目录",
+            "日誌目錄不可寫：{0}，請選擇其他目錄",
+            "Log folder is not writable: {0}. Please choose another folder.",
+            "ログフォルダに書き込めません：{0}。別のフォルダを選択してください。",
+        ],
+    ),
     (
         "err.noRoot",
         [
@@ -1366,5 +1398,46 @@ mod tests {
         }
         assert_eq!(trf(Lang::En, "list.items", &["3"]), "3 items");
         assert_eq!(trf(Lang::Ja, "list.items", &["3"]), "3 項目");
+    }
+}
+
+#[cfg(test)]
+mod ui_key_tests {
+    use super::*;
+
+    /// 页面中 data-i18n 与 T("...") 使用的每个键都必须有翻译，否则界面会直接显示键名
+    #[test]
+    fn every_ui_key_used_by_pages_is_translated() {
+        let sources = [include_str!("settings.html"), include_str!("template.html")];
+        for text in sources {
+            for key in keys_in(text) {
+                let shown = tr(Lang::En, &key);
+                assert_ne!(shown, key, "缺少翻译键: {key}");
+            }
+        }
+    }
+
+    fn keys_in(text: &str) -> Vec<String> {
+        let mut keys = Vec::new();
+        for marker in ["data-i18n=\"", "T(\""] {
+            let mut rest = text;
+            while let Some(pos) = rest.find(marker) {
+                rest = &rest[pos + marker.len()..];
+                if let Some(end) = rest.find('"') {
+                    let key = &rest[..end];
+                    if key.starts_with("s.")
+                        || key.starts_with("err.")
+                        || key.starts_with("dlg.")
+                        || key.starts_with("tray.")
+                        || key.starts_with("about.")
+                    {
+                        keys.push(key.to_string());
+                    }
+                }
+            }
+        }
+        keys.sort();
+        keys.dedup();
+        keys
     }
 }

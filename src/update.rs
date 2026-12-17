@@ -54,6 +54,8 @@ pub fn check_for_update(current: &str, cache_path: &Path, force: bool) -> Result
             .checked_at
             .is_some_and(|at| now.saturating_sub(at) < CHECK_INTERVAL.as_secs())
     {
+        let age = now.saturating_sub(cache.checked_at.unwrap_or(now));
+        crate::log(&format!("检查更新：使用缓存结果（{age} 秒前检查过）"));
         return cached_outcome(current, &cache).map_or(Ok(CheckOutcome::UpToDate), Ok);
     }
 
@@ -70,6 +72,10 @@ pub fn check_for_update(current: &str, cache_path: &Path, force: bool) -> Result
         request = request.set("If-None-Match", etag);
     }
 
+    crate::log(&format!(
+        "检查更新：请求 {RELEASE_API}（当前 {current}，强制 {force}，ETag {}）",
+        if cache.etag.is_some() { "有" } else { "无" }
+    ));
     let response = match request.call() {
         Ok(response) => response,
         Err(ureq::Error::Status(304, response)) => {
@@ -78,23 +84,54 @@ pub fn check_for_update(current: &str, cache_path: &Path, force: bool) -> Result
             save_cache(cache_path, &cache);
             return Ok(cached_outcome(current, &cache).unwrap_or(CheckOutcome::UpToDate));
         }
-        Err(error) => return Err(error).context("查询 GitHub 最新版本失败"),
+        Err(ureq::Error::Status(code, response)) => {
+            let headers = remote_headers(&response);
+            let body = response.into_string().unwrap_or_default();
+            log_failure("远端返回错误状态", &format!("HTTP {code}{headers}"), &body);
+            bail!("查询 GitHub 最新版本失败：HTTP {code}");
+        }
+        Err(error) => {
+            log_failure("网络请求失败", &error.to_string(), "");
+            return Err(error).context("查询 GitHub 最新版本失败");
+        }
     };
 
-    if response.status() != 200 {
-        bail!("GitHub Releases API 返回 HTTP {}", response.status());
-    }
+    let status = response.status();
     let etag = response.header("ETag").map(str::to_owned);
+    let headers = remote_headers(&response);
     let body = response
         .into_string()
         .context("读取 GitHub Releases 响应失败")?;
-    let release: GithubRelease =
-        serde_json::from_str(&body).context("解析 GitHub Releases 响应失败")?;
+    if status != 200 {
+        log_failure(
+            "远端返回非 200 响应",
+            &format!("HTTP {status}{headers}"),
+            &body,
+        );
+        bail!("GitHub Releases API 返回 HTTP {status}");
+    }
+    let release: GithubRelease = match serde_json::from_str(&body) {
+        Ok(release) => release,
+        Err(error) => {
+            log_failure("解析响应失败", &format!("{error}{headers}"), &body);
+            return Err(error).context("解析 GitHub Releases 响应失败");
+        }
+    };
     let version = release
         .tag_name
         .strip_prefix('v')
         .unwrap_or(&release.tag_name);
-    let latest = Version::parse(version).context("Release 标签不是有效的 SemVer 版本")?;
+    let latest = match Version::parse(version) {
+        Ok(latest) => latest,
+        Err(error) => {
+            log_failure(
+                "Release 标签不是有效的 SemVer 版本",
+                &release.tag_name,
+                &body,
+            );
+            return Err(error).context("Release 标签不是有效的 SemVer 版本");
+        }
+    };
     let current = Version::parse(current).context("当前程序版本不是有效的 SemVer 版本")?;
     if !latest.pre.is_empty() {
         bail!("忽略预发布版本 {}", release.tag_name);
@@ -107,6 +144,14 @@ pub fn check_for_update(current: &str, cache_path: &Path, force: bool) -> Result
     cache.release_url = Some(release.html_url.clone());
     save_cache(cache_path, &cache);
 
+    crate::log(&format!(
+        "检查更新完成：当前 {current}，最新 {latest}，{}",
+        if latest > current {
+            "有新版本"
+        } else {
+            "已是最新"
+        }
+    ));
     if latest > current {
         Ok(CheckOutcome::Available(ReleaseInfo {
             version: latest.to_string(),
@@ -114,6 +159,46 @@ pub fn check_for_update(current: &str, cache_path: &Path, force: bool) -> Result
         }))
     } else {
         Ok(CheckOutcome::UpToDate)
+    }
+}
+
+/// 响应正文在日志中的最大字符数，避免错误页面撑爆日志文件
+const LOG_BODY_LIMIT: usize = 2000;
+
+/// 检查更新失败时输出日志：失败阶段、详情，以及远端返回的正文（截断）
+fn log_failure(stage: &str, detail: &str, body: &str) {
+    let shown: String = body.chars().take(LOG_BODY_LIMIT).collect();
+    let more = if body.chars().count() > LOG_BODY_LIMIT {
+        "…（已截断）"
+    } else {
+        ""
+    };
+    let body_text = if body.is_empty() {
+        "<空>".to_string()
+    } else {
+        format!("{shown}{more}")
+    };
+    crate::log(&format!(
+        "检查更新失败（{stage}）: {detail}\n远端响应正文: {body_text}"
+    ));
+}
+
+/// 远端返回中与限流、请求追踪相关的响应头（用于排查 403/429 等情况）
+fn remote_headers(response: &ureq::Response) -> String {
+    let parts: Vec<String> = [
+        "retry-after",
+        "x-ratelimit-remaining",
+        "x-ratelimit-reset",
+        "x-github-request-id",
+        "content-type",
+    ]
+    .iter()
+    .filter_map(|name| response.header(name).map(|v| format!("{name}={v}")))
+    .collect();
+    if parts.is_empty() {
+        String::new()
+    } else {
+        format!("，响应头: {}", parts.join("; "))
     }
 }
 
@@ -171,4 +256,110 @@ fn unix_time() -> u64 {
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_secs()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const URL: &str = "https://github.com/vince6799/DocDesk/releases/tag/v0.2.0";
+
+    fn cache(version: &str, url: &str, checked_at: Option<u64>) -> CheckCache {
+        CheckCache {
+            etag: None,
+            checked_at,
+            latest_version: Some(version.into()),
+            release_url: Some(url.into()),
+        }
+    }
+
+    fn temp_file(name: &str) -> std::path::PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("docdesk-update-{}-{name}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        dir.join("update-cache.json")
+    }
+
+    #[test]
+    fn newer_cached_version_is_available() {
+        match cached_outcome("0.1.8", &cache("0.2.0", URL, None)) {
+            Some(CheckOutcome::Available(info)) => {
+                assert_eq!(info.version, "0.2.0");
+                assert_eq!(info.url, URL);
+            }
+            other => panic!("期望有新版本，实际为 {other:?}"),
+        }
+    }
+
+    #[test]
+    fn same_or_older_cached_version_is_up_to_date() {
+        assert!(matches!(
+            cached_outcome("0.2.0", &cache("0.2.0", URL, None)),
+            Some(CheckOutcome::UpToDate)
+        ));
+        assert!(matches!(
+            cached_outcome("0.3.0", &cache("0.2.0", URL, None)),
+            Some(CheckOutcome::UpToDate)
+        ));
+    }
+
+    #[test]
+    fn invalid_versions_are_ignored() {
+        assert!(cached_outcome("not-a-version", &cache("0.2.0", URL, None)).is_none());
+        assert!(cached_outcome("0.1.8", &cache("v0.2", URL, None)).is_none());
+        assert!(cached_outcome("0.1.8", &CheckCache::default()).is_none());
+    }
+
+    #[test]
+    fn release_url_must_point_to_this_repo() {
+        assert!(validate_release_url(URL).is_ok());
+        for bad in [
+            "http://github.com/vince6799/DocDesk/releases/tag/v0.2.0",
+            "https://example.com/vince6799/DocDesk/releases/tag/v0.2.0",
+            "https://github.com/someone/else/releases/tag/v0.2.0",
+            "https://github.com/vince6799/DocDesk/releases/latest",
+            "not a url",
+        ] {
+            assert!(validate_release_url(bad).is_err(), "应拒绝 {bad}");
+        }
+    }
+
+    #[test]
+    fn cached_outcome_rejects_foreign_release_url() {
+        let bad = cache("0.2.0", "https://example.com/x", None);
+        assert!(cached_outcome("0.1.8", &bad).is_none());
+    }
+
+    #[test]
+    fn fresh_cache_is_used_without_network() {
+        // checked_at 为当前时间：24 小时内不会访问 GitHub，直接使用缓存结果
+        let path = temp_file("fresh");
+        save_cache(&path, &cache("0.2.0", URL, Some(unix_time())));
+        match check_for_update("0.1.8", &path, false).unwrap() {
+            CheckOutcome::Available(info) => assert_eq!(info.version, "0.2.0"),
+            other => panic!("期望使用缓存的新版本，实际为 {other:?}"),
+        }
+    }
+
+    #[test]
+    fn cache_round_trips_through_disk() {
+        let path = temp_file("roundtrip");
+        let saved = cache("0.2.0", URL, Some(123));
+        save_cache(&path, &saved);
+        let loaded = read_cache(&path);
+        assert_eq!(loaded.latest_version.as_deref(), Some("0.2.0"));
+        assert_eq!(loaded.release_url.as_deref(), Some(URL));
+        assert_eq!(loaded.checked_at, Some(123));
+        let _ = fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn missing_or_corrupt_cache_is_treated_as_empty() {
+        let path = temp_file("corrupt");
+        assert!(read_cache(&path).latest_version.is_none());
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, "{ not json").unwrap();
+        assert!(read_cache(&path).latest_version.is_none());
+        let _ = fs::remove_dir_all(path.parent().unwrap());
+    }
 }

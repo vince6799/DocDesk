@@ -140,3 +140,43 @@ fn root_for_js(root: &std::path::Path) -> String {
         format!("/{s}")
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn script_json_cannot_close_script_tag() {
+        let out = to_script_json(&json!({"text": "</script><!-- x \u{2028}"})).unwrap();
+        assert!(!out.contains("</"), "输出不得包含 </: {out}");
+        assert!(!out.contains("<!--"), "输出不得包含 <!--: {out}");
+        assert!(!out.contains('\u{2028}'));
+        // 仍然是合法 JSON，解析回来内容不变
+        let back: serde_json::Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(back["text"], "</script><!-- x \u{2028}");
+    }
+
+    #[test]
+    fn mermaid_script_only_when_needed() {
+        assert!(mermaid_tag(false).is_empty());
+        let tag = mermaid_tag(true);
+        assert!(tag.starts_with("<script>") && tag.ends_with("</script>"));
+        assert!(!mermaid_js().is_empty());
+    }
+
+    #[test]
+    fn root_paths_use_forward_slashes_for_urls() {
+        assert_eq!(root_for_js(std::path::Path::new("/tmp/docs")), "/tmp/docs");
+        assert_eq!(
+            root_for_js(std::path::Path::new("C:\\docs\\a")),
+            "/C:/docs/a"
+        );
+    }
+
+    #[test]
+    fn theme_names_match_settings_values() {
+        assert_eq!(theme_str(Theme::Dark), "dark");
+        assert_eq!(theme_str(Theme::Light), "light");
+    }
+}

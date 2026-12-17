@@ -57,6 +57,58 @@ pub fn log(msg: &str) {
     }
 }
 
+/// 把 panic（含位置与调用栈）写入日志，便于事后排查。应在程序入口最早调用。
+pub fn install_panic_log() {
+    let previous = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let backtrace = std::backtrace::Backtrace::force_capture();
+        log(&format!("程序发生 panic: {info}\n调用栈:\n{backtrace}"));
+        previous(info);
+    }));
+}
+
+/// 启动时记录运行环境与关键配置，出错时可据此还原现场
+pub fn log_environment(cfg: &Config) {
+    log(&format!(
+        "启动环境: DocDesk v{} | {}-{} | pid {}",
+        env!("CARGO_PKG_VERSION"),
+        std::env::consts::OS,
+        std::env::consts::ARCH,
+        std::process::id()
+    ));
+    match std::env::current_exe() {
+        Ok(p) => log(&format!("可执行文件: {}", p.display())),
+        Err(e) => log(&format!("可执行文件: 未知（{e}）")),
+    }
+    log(&format!(
+        "配置文件: {}（{}）",
+        cfg.config_path.display(),
+        if cfg.config_path.exists() {
+            "存在"
+        } else {
+            "不存在，使用默认值"
+        }
+    ));
+    log(&format!("日志目录: {}", cfg.log_dir.display()));
+    log(&format!("输出文件: {}", cfg.output.display()));
+    log(&format!(
+        "设置: 语言 {}，主题 {}，检查间隔 {} 分钟，单文件上限 {} KB，最近浏览 {} 个，关闭行为 {}，自动检查更新 {}",
+        cfg.lang.code(),
+        cfg.theme.as_str(),
+        cfg.interval.as_secs() / 60,
+        cfg.max_size / 1024,
+        cfg.recent_max,
+        cfg.close_behavior.as_str(),
+        cfg.check_updates
+    ));
+    log(&format!(
+        "索引范围: 扩展名 {} 个，额外排除目录 {} 个，根目录 {} 个",
+        cfg.extensions.len(),
+        cfg.exclude.len(),
+        cfg.roots.len()
+    ));
+}
+
 /// 执行一次完整索引并写出 HTML，返回索引前采集的指纹
 pub fn index(cfg: &Config) -> Result<u64> {
     let started = Instant::now();
@@ -130,5 +182,29 @@ pub fn watch_loop(cfg: &Config, mut last_fp: u64, mut on_indexed: impl FnMut()) 
         if check_once(cfg, &mut last_fp) {
             on_indexed();
         }
+    }
+}
+
+#[cfg(test)]
+mod log_tests {
+    use super::*;
+
+    #[test]
+    fn log_is_written_to_file_and_oversized_log_is_rotated() {
+        let dir = std::env::temp_dir().join(format!("docdesk-log-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        // 超过上限的旧日志在初始化时轮转为 .old
+        let big = vec![b'x'; (MAX_LOG_BYTES + 1) as usize];
+        fs::write(dir.join(LOG_FILE_NAME), big).unwrap();
+        let path = init_log(&dir).unwrap();
+        assert!(dir.join(format!("{LOG_FILE_NAME}.old")).exists());
+        assert!(!path.exists() || fs::metadata(&path).unwrap().len() < MAX_LOG_BYTES);
+
+        log("hello-from-test");
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(text.contains("hello-from-test"));
+        let _ = fs::remove_dir_all(&dir);
     }
 }
