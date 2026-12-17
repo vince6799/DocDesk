@@ -1974,6 +1974,7 @@ impl Ui {
         }
     }
 
+    #[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
     fn hide_to_tray(&mut self, target: &EventLoopWindowTarget<UserEvent>) {
         #[cfg(target_os = "macos")]
         target.set_dock_visibility(false);
@@ -1990,6 +1991,7 @@ impl Ui {
         log("主窗口已隐藏到系统托盘");
     }
 
+    #[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
     fn show_main(&mut self, target: &EventLoopWindowTarget<UserEvent>) {
         #[cfg(target_os = "macos")]
         target.set_dock_visibility(true);
