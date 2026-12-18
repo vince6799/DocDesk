@@ -3,9 +3,9 @@ id: ADR-shared-00001
 title: "日志行格式采用 [日期时间,LEVEL,trace_id] 文件名:行号 消息"
 status: accepted
 scope: shared
-applies-to: ["src/lib.rs"]
+applies-to: ["src/lib.rs", "src/trace.rs"]
 decision-makers: ["Vince Ding"]
-revision: 1
+revision: 2
 superseded-by: null
 ---
 
@@ -83,3 +83,4 @@ Not checked yet. 计划在 spec 与 build 阶段增加单元测试：格式化�
 ## Revisions
 
 * r1, 2026-12-18, initial. Proposed by Claude Haiku 5.5 (agent); accepted by Vince Ding on 2026-12-18.
+* r2, 2026-12-18, applies-to adds `src/trace.rs`, where the format is implemented (review finding 8). Chosen option and problem unchanged. Decided by Vince Ding.
