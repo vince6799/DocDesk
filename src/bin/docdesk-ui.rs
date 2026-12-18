@@ -260,7 +260,7 @@ fn save_protocol(
     shared: Arc<Mutex<Config>>,
     store: SharedStore,
     active_reads: Arc<AtomicUsize>,
-    baseline: Arc<Mutex<FingerprintBaseline>>,
+    baseline: Arc<Mutex<scan::FingerprintBaseline>>,
     self_changes: SelfChangeRegistry,
     startup_started: Instant,
 ) -> impl Fn(WebViewId, Request<Vec<u8>>) -> Response<Cow<'static, [u8]>> + Send + Sync + 'static {
@@ -785,7 +785,7 @@ struct Ui {
     /// GUI 目录/正文读取中的请求数；后台指纹扫描会让这些请求先执行
     active_reads: Arc<AtomicUsize>,
     /// 后台指纹扫描状态，供左侧状态栏按需读取
-    scan_status: Arc<Mutex<FingerprintBaseline>>,
+    scan_status: Arc<Mutex<scan::FingerprintBaseline>>,
     /// 忽略由应用自身文件操作产生的文件系统通知
     self_changes: SelfChangeRegistry,
     /// 内容区全屏窗口（同一时间最多一个）
@@ -902,16 +902,6 @@ fn spawn_update_scheduler(
             }
         }
     });
-}
-
-#[derive(Default)]
-struct FingerprintBaseline {
-    generation: u64,
-    value: Option<u64>,
-    scanning: bool,
-    processed: u64,
-    failed: bool,
-    retry_after: Option<Instant>,
 }
 
 const FS_QUIET_PERIOD: Duration = Duration::from_millis(800);
@@ -1161,7 +1151,7 @@ fn update_fs_batch_deadlines(
 fn start_background_fingerprint(
     cfg: Config,
     generation: u64,
-    baseline: Arc<Mutex<FingerprintBaseline>>,
+    baseline: Arc<Mutex<scan::FingerprintBaseline>>,
     active_reads: Arc<AtomicUsize>,
     proxy: EventLoopProxy<UserEvent>,
     active_cancel: &mut Option<Arc<AtomicBool>>,
@@ -1186,79 +1176,20 @@ fn start_background_fingerprint(
     }
 
     // 扫描线程由监听线程派生，但开始自己的新流程（见 BHV-logging-005）
-    docdesk::trace::spawn_flow(docdesk::trace::FLOW_SCAN, move || {
-        let scan_started = Instant::now();
-        let progress_state = baseline.clone();
-        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            scan::fingerprint_cancellable(&cfg, &cancelled, &active_reads, |processed| {
-                if let Ok(mut state) = progress_state.lock()
-                    && state.generation == generation
-                {
-                    state.processed = processed;
-                }
-            })
-        }));
-        let result = match result {
-            Ok(result) => result,
-            Err(_) => {
-                if let Ok(mut state) = baseline.lock()
-                    && state.generation == generation
-                {
-                    state.scanning = false;
-                    state.failed = true;
-                    state.retry_after = Some(Instant::now() + Duration::from_secs(5));
-                }
-                log_warn!("Background fingerprint scan interrupted unexpectedly; retrying in 5s");
-                return;
-            }
-        };
-        let completed = match result {
-            Ok(Some(fingerprint)) => {
-                let mut changed = false;
-                if let Ok(mut state) = baseline.lock()
-                    && state.generation == generation
-                {
-                    changed = state.value.is_some_and(|previous| previous != fingerprint);
-                    state.value = Some(fingerprint);
-                    state.scanning = false;
-                    state.failed = false;
-                    state.retry_after = None;
-                }
-                if changed {
-                    send_index_changed(&proxy);
-                }
-                true
-            }
-            Ok(None) => {
-                if let Ok(mut state) = baseline.lock()
-                    && state.generation == generation
-                {
-                    state.scanning = false;
-                    state.failed = true;
-                    state.retry_after = Some(Instant::now() + Duration::from_secs(5));
-                }
-                false
-            }
-            Err(error) => {
-                if let Ok(mut state) = baseline.lock()
-                    && state.generation == generation
-                {
-                    state.scanning = false;
-                    state.failed = true;
-                    state.retry_after = Some(Instant::now() + Duration::from_secs(5));
-                }
-                log_error!("Background fingerprint scan failed: {error:#}");
-                false
-            }
-        };
-        if completed && docdesk::timing_log_enabled() && log_startup_completion {
-            log_timing!(
-                "[startup] background fingerprint done: scan={:.1} ms, process={:.1} ms",
-                scan_started.elapsed().as_secs_f64() * 1000.0,
-                startup_started.elapsed().as_secs_f64() * 1000.0
-            );
-        }
-    });
+    let scan_cfg = cfg;
+    let scan_cancelled = cancelled;
+    let scan_reads = active_reads;
+    let notify = proxy;
+    scan::spawn_fingerprint_scan(
+        move |report: &mut dyn FnMut(u64)| {
+            scan::fingerprint_cancellable(&scan_cfg, &scan_cancelled, &scan_reads, report)
+        },
+        generation,
+        baseline,
+        move || send_index_changed(&notify),
+        startup_started,
+        log_startup_completion,
+    );
 }
 
 /// 后台线程：监听目录变化、合并短时间内的文件活动，并保留周期指纹扫描作为兜底。
@@ -1270,7 +1201,7 @@ fn spawn_watcher(
     self_changes: SelfChangeRegistry,
     proxy: EventLoopProxy<UserEvent>,
     active_reads: Arc<AtomicUsize>,
-    baseline: Arc<Mutex<FingerprintBaseline>>,
+    baseline: Arc<Mutex<scan::FingerprintBaseline>>,
     startup_started: Instant,
 ) {
     thread::spawn(move || {
@@ -2454,9 +2385,9 @@ fn run() -> Result<()> {
     // 已设置根目录：页面由协议按需生成，初始指纹在后台计算；
     // 未设置：主窗口显示占位页，并自动弹出设置窗口
     let root_set = cfg.root_is_set();
-    let scan_status = Arc::new(Mutex::new(FingerprintBaseline {
+    let scan_status = Arc::new(Mutex::new(scan::FingerprintBaseline {
         scanning: root_set,
-        ..FingerprintBaseline::default()
+        ..scan::FingerprintBaseline::default()
     }));
     let start_url = APP_PAGE_URL.to_string();
 

@@ -201,24 +201,66 @@ fn bhv_logging_007_lines_below_configured_level_are_not_emitted() {
     assert!(!lines.iter().any(|l| l.contains("hidden")), "{lines:?}");
 }
 
-/// 二进制入口（UI）的源码，用于接线检查。
+// BHV-logging-005（运行时）：后台扫描在自己的新流程中运行，不沿用调用者（UI 事件）的 trace id。
+// 调用的是 scan::spawn_fingerprint_scan，即 UI 实际使用的同一个函数。
+#[test]
+fn bhv_logging_005_fingerprint_scan_runs_in_its_own_flow() {
+    let baseline = Arc::new(Mutex::new(crate::scan::FingerprintBaseline {
+        generation: 1,
+        scanning: true,
+        ..Default::default()
+    }));
+    let lines = capture(|| {
+        let _ui_event = flow("ui-event");
+        emit(
+            LogLevel::Info,
+            "src/bin/docdesk-ui.rs",
+            1,
+            "requested-by-ui",
+        );
+        let handle = crate::scan::spawn_fingerprint_scan(
+            |_report: &mut dyn FnMut(u64)| Ok(Some(42)),
+            1,
+            baseline.clone(),
+            || {},
+            std::time::Instant::now(),
+            false,
+        );
+        handle.join().unwrap();
+    });
+    let parent = lines
+        .iter()
+        .find(|l| l.contains("requested-by-ui"))
+        .unwrap_or_else(|| panic!("missing parent line in {lines:?}"));
+    let scan = lines
+        .iter()
+        .find(|l| l.contains("Background fingerprint scan started"))
+        .unwrap_or_else(|| panic!("missing scan line in {lines:?}"));
+    let scan_id = trace_id_of(scan);
+    assert!(is_uuid(scan_id), "scan id is not a UUID: {scan}");
+    assert_ne!(
+        scan_id,
+        trace_id_of(parent),
+        "background scan reused the UI event's trace id"
+    );
+    assert_eq!(baseline.lock().unwrap().value, Some(42));
+}
+
+/// 二进制入口（UI）的源码，用于接线检查（忽略注释行）。
 const UI_SOURCE: &str = include_str!("../bin/docdesk-ui.rs");
 
-// BHV-logging-005（接线）：UI 的扫描线程通过 spawn_flow 开始新的流程。
-// 删除该调用或改回普通线程，本测试失败。
-#[test]
-fn bhv_logging_005_ui_scan_thread_is_wired_to_scan_flow() {
-    assert!(
-        UI_SOURCE.contains("spawn_flow(docdesk::trace::FLOW_SCAN"),
-        "UI scan thread does not start the scan flow"
-    );
+fn ui_code_contains(needle: &str) -> bool {
+    UI_SOURCE
+        .lines()
+        .any(|line| !line.trim_start().starts_with("//") && line.contains(needle))
 }
 
 // BHV-logging-005（接线）：配置变更处理开始自己的流程（spec 流程入口「配置变更」）。
+// 这是源码文本检查：只接受非注释行。运行时检查需要把监听循环提取到库中（未做）。
 #[test]
 fn bhv_logging_005_ui_config_change_starts_its_own_flow() {
     assert!(
-        UI_SOURCE.contains("flow(docdesk::trace::FLOW_CONFIG_CHANGE)"),
+        ui_code_contains("flow(docdesk::trace::FLOW_CONFIG_CHANGE)"),
         "config change handling does not start a flow"
     );
 }
