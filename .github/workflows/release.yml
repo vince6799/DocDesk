@@ -51,6 +51,7 @@ jobs:
           dist=dist/DocDesk-${{ matrix.name }}
           mkdir -p "$dist"
           cp target/${{ matrix.target }}/release/docdesk target/${{ matrix.target }}/release/docdesk-cli "$dist/"
+          if [ "${{ runner.os }}" = "Linux" ]; then cp packaging/linux/docdesk.png "$dist/DocDesk.png"; fi
           cp docdesk.example.toml README.md README.zh-CN.md README.zh-TW.md README.ja.md "$dist/"
           tar -czf "DocDesk-${{ matrix.name }}.tar.gz" -C dist "DocDesk-${{ matrix.name }}"
 
