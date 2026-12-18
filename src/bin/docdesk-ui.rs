@@ -2330,8 +2330,6 @@ impl Ui {
 
 fn main() {
     docdesk::trace::init_tracing();
-    // 启动流程：窗口与 WebView 的创建；事件循环中的事件各自开始流程（最内层优先）
-    let _startup = docdesk::trace::flow("startup");
     docdesk::install_panic_log();
     // GUI 程序没有终端可以显示错误，启动失败时用原生弹窗提示
     if let Err(e) = run() {
@@ -2352,6 +2350,8 @@ fn main() {
 }
 
 fn run() -> Result<()> {
+    // 启动流程：配置、窗口与 WebView 的创建；进入事件循环前结束（见下方 drop）
+    let startup = docdesk::trace::flow("startup");
     let startup_started = Instant::now();
     let cli = Cli::parse();
     // 更名前的数据（Doc Reader 目录）：首次启动新版本时复制到新的数据目录
@@ -2521,6 +2521,8 @@ fn run() -> Result<()> {
         fullview: None,
     };
 
+    // 启动流程在进入事件循环前结束；之后每个事件各自开始流程
+    drop(startup);
     event_loop.run(move |event, target, control_flow| {
         // 每个事件循环事件是一个执行流程（UI 请求、托盘、更新结果等）
         let _flow = docdesk::trace::flow("ui-event");

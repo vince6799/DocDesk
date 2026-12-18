@@ -8,7 +8,7 @@ use docdesk::{index, watch_loop};
 fn main() -> Result<()> {
     docdesk::trace::init_tracing();
     docdesk::install_panic_log();
-    let _startup = docdesk::trace::flow("startup");
+    let startup = docdesk::trace::flow("startup");
     let cli = Cli::parse();
     let cfg = config::resolve(cli)?;
     docdesk::apply_log_settings(cfg.log_level, cfg.log_timing);
@@ -30,6 +30,8 @@ fn main() -> Result<()> {
     if cfg.once {
         return Ok(());
     }
+    // 启动流程在进入监听循环前结束；每次定时检查各自开始流程
+    drop(startup);
     watch_loop(&cfg, last_fp, || {});
     Ok(())
 }
