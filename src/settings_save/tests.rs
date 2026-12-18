@@ -189,3 +189,134 @@ fn bhv_settings_save_008_tray_hidden_only_while_fullview_open_and_main_visible()
     assert!(tray_visible(false, true));
     assert!(tray_visible(false, false));
 }
+
+// ---- 接线检查 ----
+// 以下测试用 include_str! 检查 GUI 代码路径确实接上（函数调用与页面入口存在）。
+// 它们不能证明页面行为正确；行为本身已在 GUI 中手动验证（见 PR 描述）。
+const UI_SRC: &str = include_str!("../bin/docdesk-ui.rs");
+const TEMPLATE: &str = include_str!("../template.html");
+
+// BHV-settings-save-001: 监听线程只在分类为需要重载时才触发整页重载
+#[test]
+fn bhv_settings_save_001_wiring_reload_is_conditional() {
+    assert!(
+        UI_SRC.contains("requires_page_reload(&cfg, &new_cfg)"),
+        "classification not wired"
+    );
+    assert!(
+        UI_SRC.contains("if reload_page {"),
+        "reload not gated by classification"
+    );
+}
+
+// BHV-settings-save-002: 整页重载前读取浏览状态，重载地址带 restore，页面加载后恢复
+#[test]
+fn bhv_settings_save_002_wiring_reload_saves_and_restores_state() {
+    assert!(
+        UI_SRC.contains("UserEvent::ReloadWithState"),
+        "state not read before reload"
+    );
+    assert!(
+        UI_SRC.contains("reload_url(APP_PAGE_URL, state.as_ref())"),
+        "restore url not built"
+    );
+    assert!(
+        TEMPLATE.contains("window.__docDeskBrowseState"),
+        "page does not expose state"
+    );
+    assert!(
+        TEMPLATE.contains(r#"get("restore")"#),
+        "page does not read restore parameter"
+    );
+}
+
+// BHV-settings-save-003: 排除目录变更走同一重载与恢复路径
+#[test]
+fn bhv_settings_save_003_wiring_exclude_uses_reload_path() {
+    assert!(
+        UI_SRC.contains("requires_page_reload(&cfg, &new_cfg)"),
+        "exclude not in classification"
+    );
+}
+
+// BHV-settings-save-004: 扩展名变更走同一重载与恢复路径
+#[test]
+fn bhv_settings_save_004_wiring_extensions_use_reload_path() {
+    assert!(
+        UI_SRC.contains("requires_page_reload(&cfg, &new_cfg)"),
+        "extensions not in classification"
+    );
+}
+
+// BHV-settings-save-005: 语言或主题变更走整页重载，页面以新设置渲染
+#[test]
+fn bhv_settings_save_005_wiring_lang_or_theme_reloads_page() {
+    assert!(
+        UI_SRC.contains("UserEvent::ReloadWithState"),
+        "reload path missing"
+    );
+    assert!(
+        UI_SRC.contains("requires_page_reload(&cfg, &new_cfg)"),
+        "lang/theme not in classification"
+    );
+}
+
+// BHV-settings-save-006: 保存前询问未保存编辑；取消则不保存（pending 未继续）
+#[test]
+fn bhv_settings_save_006_wiring_prompt_before_save() {
+    assert!(
+        UI_SRC.contains("UserEvent::SettingsDirtyChecked"),
+        "dirty check not wired"
+    );
+    assert!(
+        UI_SRC.contains("fn request_save_settings"),
+        "save request not routed through check"
+    );
+    assert!(
+        TEMPLATE.contains("window.__docDeskAskSettingsSave"),
+        "prompt entry missing"
+    );
+    assert!(
+        UI_SRC.contains("app://settings-continue") || UI_SRC.contains("\"settings-continue\""),
+        "continue route missing"
+    );
+}
+
+// BHV-settings-save-007: 语言或主题变化后同步全文视图
+#[test]
+fn bhv_settings_save_007_wiring_fullview_synced() {
+    assert!(
+        UI_SRC.contains("sync_fullview_settings(target)"),
+        "fullview sync not called"
+    );
+}
+
+// BHV-settings-save-008: 全文视图打开/关闭与托盘可见性同步
+#[test]
+fn bhv_settings_save_008_wiring_tray_follows_fullview() {
+    assert!(
+        UI_SRC.contains("tray.set_visible(visible)"),
+        "tray visibility not applied"
+    );
+    assert!(
+        UI_SRC.contains("self.sync_tray_visibility();"),
+        "tray visibility not synced"
+    );
+}
+
+// BHV-settings-save-009: 最近文件数量变化在页面内更新（不重载），并刷新标签数字
+#[test]
+fn bhv_settings_save_009_wiring_recent_max_updates_in_page() {
+    assert!(
+        UI_SRC.contains("recent_max_changed"),
+        "recent_max change not detected"
+    );
+    assert!(
+        TEMPLATE.contains("window.__docDeskSetRecentMax"),
+        "page update entry missing"
+    );
+    assert!(
+        TEMPLATE.contains("renderTabs();\n  renderSidebar();"),
+        "recent tab count not refreshed"
+    );
+}

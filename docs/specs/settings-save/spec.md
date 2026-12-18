@@ -33,35 +33,35 @@ Not in scope：
 
 #### BHV-settings-save-001: 保存不影响页面输出的设置时，浏览位置不变
 
-- Status: planned
+- Status: active
 - Given: 主窗口正在显示某个文档，且滚动到了某个位置
 - When: 保存只改变扫描间隔、日志级别或更新检查等不影响页面输出的设置
 - Then: 主窗口仍显示同一文档，滚动位置不变，页面没有整页重载
 
 #### BHV-settings-save-002: 保存索引目录变更后，整页重载并恢复浏览位置
 
-- Status: planned
+- Status: active
 - Given: 主窗口正在显示某个文档，处于某个视图模式，且滚动到了某个位置
 - When: 保存改变了索引目录（roots）
 - Then: 页面整页重载，重载后仍显示同一文档、同一视图模式，滚动位置恢复到保存前的位置
 
 #### BHV-settings-save-003: 保存排除目录变更后，整页重载并恢复浏览位置
 
-- Status: planned
+- Status: active
 - Given: 主窗口正在显示某个文档，且滚动到了某个位置
 - When: 保存改变了排除目录
 - Then: 页面整页重载，重载后仍显示同一文档，滚动位置恢复到保存前的位置
 
 #### BHV-settings-save-004: 保存扩展名变更后，整页重载并恢复浏览位置
 
-- Status: planned
+- Status: active
 - Given: 主窗口正在显示某个文档，且滚动到了某个位置
 - When: 保存改变了扩展名列表
 - Then: 页面整页重载，重载后仍显示同一文档，滚动位置恢复到保存前的位置
 
 #### BHV-settings-save-005: 保存语言或主题变更后，页面以新设置渲染并恢复浏览位置
 
-- Status: planned
+- Status: active
 - Given: 主窗口正在显示某个文档
 - When: 保存改变了语言或主题
 - Then: 页面以新的语言和主题渲染，并仍显示同一文档
@@ -70,7 +70,7 @@ Not in scope：
 
 #### BHV-settings-save-009: 保存最近文件数量后，列表在页面内更新，不整页重载
  
-- Status: planned
+- Status: active
 - Given: 主窗口正在显示某个文档，最近文件列表中有若干条目
 - When: 保存改变了最近文件数量（recent_max）
 - Then: 页面没有整页重载，文档与滚动位置不变，最近文件列表按新数量截断
@@ -79,7 +79,7 @@ Not in scope：
 
 #### BHV-settings-save-006: 有未保存编辑时，保存设置前先提示
 
-- Status: planned
+- Status: active
 - Given: 主窗口中某个文档有未保存的编辑
 - When: 用户保存设置
 - Then: 先出现与切换文件相同的「另存 / 放弃」提示；选择取消时设置不保存，编辑内容保留
@@ -88,7 +88,7 @@ Not in scope：
 
 #### BHV-settings-save-007: 保存设置后，全文视图随主窗口同步
 
-- Status: planned
+- Status: active
 - Given: 独立的全文视图窗口处于打开状态
 - When: 保存改变了语言或主题
 - Then: 全文视图显示与主窗口相同的语言和主题，不再显示旧内容
@@ -97,7 +97,7 @@ Not in scope：
 
 #### BHV-settings-save-008: 独立全文视图打开时隐藏托盘图标
 
-- Status: planned
+- Status: active
 - Given: 托盘图标可见
 - When: 用户打开独立的全文视图窗口
 - Then: 托盘图标隐藏；关闭全文视图窗口后，托盘图标恢复显示
