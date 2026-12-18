@@ -17,6 +17,11 @@ use tracing_subscriber::registry::LookupSpan;
 
 use crate::LogLevel;
 
+/// 流程名（UI 与库共用，接线测试据此检查）。
+pub const FLOW_SCAN: &str = "scan";
+pub const FLOW_UPDATE_CHECK: &str = "update-check";
+pub const FLOW_CONFIG_CHANGE: &str = "config-change";
+
 /// 流程 span 上保存的 trace id。
 struct TraceId(String);
 

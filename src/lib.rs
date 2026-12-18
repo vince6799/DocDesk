@@ -305,7 +305,7 @@ pub fn watch_loop(cfg: &Config, mut last_fp: u64, mut on_indexed: impl FnMut()) 
     loop {
         thread::sleep(cfg.interval);
         // 每次定时检查是一个新的执行流程
-        let _flow = trace::flow("scan");
+        let _flow = trace::flow(trace::FLOW_SCAN);
         if check_once(cfg, &mut last_fp) {
             on_indexed();
         }

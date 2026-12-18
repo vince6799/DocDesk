@@ -861,7 +861,7 @@ fn send_update_check(
 ) {
     let _ = proxy.send_event(UserEvent::UpdateCheckStarted);
     // 每次检查是独立的流程，不沿用调度循环或事件的 trace id
-    docdesk::trace::spawn_flow("update-check", move || {
+    docdesk::trace::spawn_flow(docdesk::trace::FLOW_UPDATE_CHECK, move || {
         let result =
             docdesk::update::check_for_update(env!("CARGO_PKG_VERSION"), &cache_path, force)
                 .map_err(|error| format!("{error:#}"));
@@ -1186,7 +1186,7 @@ fn start_background_fingerprint(
     }
 
     // 扫描线程由监听线程派生，但开始自己的新流程（见 BHV-logging-005）
-    docdesk::trace::spawn_flow("scan", move || {
+    docdesk::trace::spawn_flow(docdesk::trace::FLOW_SCAN, move || {
         let scan_started = Instant::now();
         let progress_state = baseline.clone();
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -1471,7 +1471,7 @@ fn spawn_watcher(
             match rx.recv_timeout(wait) {
                 Ok(WatcherCommand::Config(new_cfg)) => {
                     // 配置变更是 spec 中的流程入口：每次变更开始一个新的流程
-                    let _flow = docdesk::trace::flow("config-change");
+                    let _flow = docdesk::trace::flow(docdesk::trace::FLOW_CONFIG_CHANGE);
                     let roots_changed = cfg.roots != new_cfg.roots;
                     let indexing_scope_changed = roots_changed
                         || cfg.output != new_cfg.output
