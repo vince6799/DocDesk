@@ -1365,7 +1365,7 @@ async function prefetchLevels() {
 }
 
 // ---- 最近浏览 / 收藏（保存在浏览器本地存储中） ----
-const RECENT_MAX = DATA.recentMax || 100;
+let RECENT_MAX = DATA.recentMax || 100;
 const loadList = (key) => { try { return JSON.parse(localStorage.getItem(key)) || []; } catch (e) { return []; } };
 const saveList = (key, list) => localStorage.setItem(key, JSON.stringify(list));
 // 应用内（LAZY）：从应用数据库读取，启动后刷新侧栏；独立 HTML：仍使用 localStorage
@@ -1720,11 +1720,10 @@ function askSave(proceed) {
   const row = document.createElement("div");
   row.className = "btns";
   let closed = false;
-  const close = (cancelled = true) => {
+  const close = () => {
     if (closed) return;
     closed = true;
     ov.remove();
-    if (cancelled && o.onCancel) o.onCancel();
   };
   const mk = (label, cls, fn) => {
     const b = document.createElement("button");
@@ -2132,6 +2131,49 @@ async function refreshIndexedData() {
   }
 }
 window.__docDeskRefreshIndexedData = () => refreshIndexedData().catch((error) => console.warn("刷新索引目录失败", error));
+
+// ---- 保存设置后的页面状态（ADR-shared-00003，BHV-settings-save-002 至 006）----
+// 最近文件数量改变：页面内更新列表，不重载
+window.__docDeskSetRecentMax = (n) => {
+  RECENT_MAX = n;
+  recent = recent.slice(0, n);
+  renderAll();
+};
+// 保存设置前询问：是否有未保存的编辑
+window.__docDeskIsDirty = () => isDirty();
+// 有未保存的编辑时：与切换文件相同的「另存 / 放弃 / 取消」提示；保存或放弃后导航到 app://settings-continue
+window.__docDeskAskSettingsSave = () => askSave(() => { location.href = "app://settings-continue"; });
+// 整页重载前读取的浏览状态：文件路径、视图模式与滚动位置（不含未保存的编辑内容）
+const BROWSE_SCROLL_CANDIDATES = ["editor", "body", "viewer"];
+function browseScrollElement() {
+  for (const id of BROWSE_SCROLL_CANDIDATES) {
+    const el = $(id);
+    if (el && el.scrollHeight > el.clientHeight) return el;
+  }
+  return null;
+}
+window.__docDeskBrowseState = () => {
+  if (IS_FULLVIEW || !state.file || state.file.type !== "file") return null;
+  const el = browseScrollElement();
+  return { path: state.file.path, mode: state.mode === "source" ? "source" : "render", scroll: el ? el.scrollTop : 0 };
+};
+function restoreBrowseScroll(top, tries = 30) {
+  const el = browseScrollElement();
+  if (el) {
+    el.scrollTop = top;
+    if (Math.abs(el.scrollTop - top) < 2) return;
+  }
+  if (tries > 0) setTimeout(() => restoreBrowseScroll(top, tries - 1), 100);
+}
+function parseRestoreState(raw) {
+  if (!raw) return null;
+  try {
+    const v = JSON.parse(raw);
+    return v && typeof v.path === "string" && v.path ? v : null;
+  } catch (_) {
+    return null;
+  }
+}
 
 // ---- 折叠左侧栏 ----
 const sidebar = $("sidebar");
@@ -2595,6 +2637,17 @@ if (IS_FULLVIEW) {
     if (f && f.type === "file") showFile(f);
     setFs(true);
   });
+}
+// 整页重载后恢复保存前的浏览状态（restore 参数由 Rust 端在重载前写入）
+const RESTORE = IS_FULLVIEW ? null : parseRestoreState(new URLSearchParams(location.search).get("restore"));
+if (RESTORE) {
+  ensureNode(RESTORE.path).then((f) => {
+    if (!f || f.type !== "file") return;
+    showFile(f);
+    state.mode = RESTORE.mode === "source" ? "source" : "render";
+    renderViewer();
+    restoreBrowseScroll(Number(RESTORE.scroll) || 0);
+  }).catch((error) => console.warn("恢复浏览状态失败", error));
 }
 // GUI 按层加载：启动后在后台慢速预取下几层目录
 if (LAZY) prefetchLevels();

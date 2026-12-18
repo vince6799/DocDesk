@@ -3,6 +3,7 @@ pub mod i18n;
 pub mod render;
 pub mod save;
 pub mod scan;
+pub mod settings_save;
 pub mod store;
 pub mod trace;
 pub mod update;
