@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.13](https://github.com/vince6799/DocDesk/compare/v0.1.12...v0.1.13) (2026-12-18)
+
+
+### 📝 文档 / Docs
+
+* 团队开发规则（main/develop/任务 base 分支与 PR 流程） ([#26](https://github.com/vince6799/DocDesk/issues/26)) ([#27](https://github.com/vince6799/DocDesk/issues/27)) ([dbc75f6](https://github.com/vince6799/DocDesk/commit/dbc75f62ff95be41483f9d102a2f28a2f26d0098))
+
 ## [0.1.12](https://github.com/vince6799/DocDesk/compare/v0.1.11...v0.1.12) (2026-12-18)
 
 
