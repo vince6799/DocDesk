@@ -1,10 +1,12 @@
 name: CI
 
 on:
+  # 推送只在 develop 上运行；main 只接收发布 PR，推送到 main 时不再重复运行 CI
   push:
-    branches: ["main"]
+    branches: ["develop"]
+  # 开发 PR 指向 develop；发布 PR（develop → main）仍在合并前检查一次
   pull_request:
-    branches: ["main"]
+    branches: ["develop", "main"]
 
 # 同一分支/PR 连续提交时，自动取消未完成的旧任务，避免占用并发名额
 concurrency:
