@@ -34,7 +34,9 @@ use docdesk::config::{self, Cli, Config, SettingsInput};
 use docdesk::i18n::keyed_error;
 use docdesk::store::{self, Store};
 use docdesk::update::{CheckOutcome, ReleaseInfo};
-use docdesk::{log_debug, log_error, log_info, log_timing, log_warn, render, save, scan};
+use docdesk::{
+    log_debug, log_error, log_info, log_timing, log_warn, render, save, scan, settings_save,
+};
 
 const SETTINGS_HTML: &str = include_str!("../settings.html");
 const APP_TITLE: &str = concat!("DocDesk v", env!("CARGO_PKG_VERSION"));
@@ -170,6 +172,10 @@ const INJECT_JS: &str = r#"
 enum UserEvent {
     /// 索引完成，主窗口加载新的 URL
     Reload(String),
+    /// 整页重载前读到的浏览状态（JSON，见 settings_save::parse_browse_state）
+    ReloadWithState(String),
+    /// 保存设置前询问主窗口是否有未保存的编辑的结果（BHV-settings-save-006）
+    SettingsDirtyChecked(bool),
     /// 文件系统重新扫描完成，通知页面局部刷新而不重载 WebView
     IndexChanged,
     /// 主窗口页面发出的 app:// 导航请求
@@ -220,6 +226,10 @@ struct AboutWindow {
 struct FullviewWindow {
     window: Window,
     webview: WebView,
+    /// 打开时的文档路径与语言、主题，用于语言或主题改变后重新打开（BHV-settings-save-007）
+    path: String,
+    lang_code: String,
+    theme_name: String,
 }
 
 /// 页面保存请求：路径键（标签/相对路径）与完整内容
@@ -792,6 +802,8 @@ struct Ui {
     self_changes: SelfChangeRegistry,
     /// 内容区全屏窗口（同一时间最多一个）
     fullview: Option<FullviewWindow>,
+    /// 等待未保存编辑确认的设置保存请求（BHV-settings-save-006）
+    pending_settings: Option<String>,
     /// 把新配置发给后台索引线程
     tx: mpsc::Sender<WatcherCommand>,
     /// 自动更新检查接收配置变化
@@ -1405,6 +1417,7 @@ fn spawn_watcher(
                 Ok(WatcherCommand::Config(new_cfg)) => {
                     // 配置变更是 spec 中的流程入口：每次变更开始一个新的流程
                     let _flow = docdesk::trace::flow(docdesk::trace::FLOW_CONFIG_CHANGE);
+                    let reload_page = settings_save::requires_page_reload(&cfg, &new_cfg);
                     let roots_changed = cfg.roots != new_cfg.roots;
                     let indexing_scope_changed = roots_changed
                         || cfg.output != new_cfg.output
@@ -1461,7 +1474,9 @@ fn spawn_watcher(
                             "Config updated, index scope unchanged, skipping fingerprint scan"
                         );
                     }
-                    send_reload(&proxy);
+                    if reload_page {
+                        send_reload(&proxy);
+                    }
                 }
                 Ok(WatcherCommand::FilesystemChanged) => {
                     update_fs_batch_deadlines(
@@ -1700,7 +1715,7 @@ impl Ui {
                 }
             }
             "cancel" => self.settings = None,
-            "save" => self.save_settings(url),
+            "save" => self.request_save_settings(url),
             other => log_warn!("Unknown settings action: {other}"),
         }
     }
@@ -1733,6 +1748,36 @@ impl Ui {
         }
     }
 
+    /// 保存设置请求：先询问主窗口是否有未保存的编辑（BHV-settings-save-006），结果回到事件循环后再保存
+    fn request_save_settings(&mut self, url: &str) {
+        self.pending_settings = Some(url.to_string());
+        let proxy = self.proxy.clone();
+        let check = self.webview.evaluate_script_with_callback(
+            "window.__docDeskIsDirty ? window.__docDeskIsDirty() : false",
+            move |value| {
+                let _ = proxy.send_event(UserEvent::SettingsDirtyChecked(value.trim() == "true"));
+            },
+        );
+        if let Err(e) = check {
+            // 无法确认是否有未保存的编辑时不保存，避免静默丢失编辑内容
+            self.pending_settings = None;
+            log_error!("Failed to check unsaved edits before saving settings: {e}");
+            let text = docdesk::i18n::ui_error_text(self.cfg.lang, &anyhow::Error::from(e));
+            let js = format!(
+                "onSaveResult(false, {})",
+                serde_json::to_string(&text).unwrap_or_default()
+            );
+            self.eval_settings(&js);
+        }
+    }
+
+    /// 继续保存等待中的设置（无未保存编辑，或用户在提示中选择了保存/放弃）
+    fn continue_pending_settings(&mut self) {
+        if let Some(url) = self.pending_settings.take() {
+            self.save_settings(&url);
+        }
+    }
+
     fn save_settings(&mut self, url: &str) {
         let result: Result<Config> = (|| {
             let input = settings_from_url(url)?;
@@ -1744,6 +1789,7 @@ impl Ui {
         match result {
             Ok(new_cfg) => {
                 let language_changed = new_cfg.lang != self.cfg.lang;
+                let recent_max_changed = new_cfg.recent_max != self.cfg.recent_max;
                 apply_logging(&new_cfg);
                 if new_cfg.log_dir != self.cfg.log_dir {
                     // 日志目录变化：切换到新目录（init_log 会在新位置继续写日志）
@@ -1770,6 +1816,13 @@ impl Ui {
                     if let Err(e) = self.ensure_tray() {
                         log_error!("Failed to update system tray: {e:#}");
                     }
+                }
+                if recent_max_changed {
+                    // 最近文件数量只影响页面内的列表：页面内更新，不重载（ADR-shared-00003）
+                    let _ = self.webview.evaluate_script(&format!(
+                        "window.__docDeskSetRecentMax && window.__docDeskSetRecentMax({})",
+                        self.cfg.recent_max
+                    ));
                 }
                 let _ = self.tx.send(WatcherCommand::Config(Box::new(new_cfg)));
                 let _ = self.update_tx.send(self.cfg.clone());
@@ -1820,11 +1873,18 @@ impl Ui {
                     ),
                 )
                 .build(&window)?;
-            Ok(FullviewWindow { window, webview })
+            Ok(FullviewWindow {
+                window,
+                webview,
+                path: path.to_string(),
+                lang_code: self.cfg.lang.code().to_string(),
+                theme_name: self.cfg.theme.as_str().to_string(),
+            })
         })();
         match result {
             Ok(f) => {
                 self.fullview = Some(f);
+                self.sync_tray_visibility();
                 log_debug!("Opened content fullscreen window: {path}");
             }
             Err(e) => log_error!("Failed to open content fullscreen window: {e:#}"),
@@ -1834,7 +1894,34 @@ impl Ui {
     /// 关闭内容区全屏窗口（主窗口不受影响）
     fn close_fullview(&mut self) {
         if self.fullview.take().is_some() {
+            self.sync_tray_visibility();
             log_debug!("Closed content fullscreen window");
+        }
+    }
+
+    /// 语言或主题改变后，重新打开已打开的全文视图，使其与主窗口一致（BHV-settings-save-007）
+    fn sync_fullview_settings(&mut self, target: &EventLoopWindowTarget<UserEvent>) {
+        let Some(f) = &self.fullview else { return };
+        if settings_save::fullview_needs_reopen(
+            &f.lang_code,
+            &f.theme_name,
+            self.cfg.lang.code(),
+            self.cfg.theme.as_str(),
+        ) {
+            let path = f.path.clone();
+            self.close_fullview();
+            self.open_fullview(target, &path);
+        }
+    }
+
+    /// 托盘图标的可见性（BHV-settings-save-008）
+    fn sync_tray_visibility(&self) {
+        if let Some(tray) = &self.tray {
+            let visible =
+                settings_save::tray_visible(self.fullview.is_some(), self.window.is_visible());
+            if let Err(e) = tray.set_visible(visible) {
+                log_error!("Failed to update system tray visibility: {e}");
+            }
         }
     }
 
@@ -1899,6 +1986,7 @@ impl Ui {
             .build()
             .context("Failed to create system tray icon")?;
         self.tray = Some(tray);
+        self.sync_tray_visibility();
         self.update_menu_item = Some(update_item);
         log_info!("System tray icon created");
         Ok(())
@@ -2030,6 +2118,7 @@ impl Ui {
         if let Some(about) = &self.about {
             about.window.set_visible(false);
         }
+        self.sync_tray_visibility();
         log_info!("Main window hidden to system tray");
     }
 
@@ -2039,6 +2128,7 @@ impl Ui {
         target.set_dock_visibility(true);
         self.window.set_visible(true);
         self.window.set_focus();
+        self.sync_tray_visibility();
         log_info!("Main window restored from system tray");
     }
 
@@ -2113,12 +2203,53 @@ impl Ui {
             }
             UserEvent::IndexChanged => self.refresh_indexed_data(),
             UserEvent::Reload(url) => {
-                if let Err(e) = self.webview.load_url(&url) {
-                    log_error!("Failed to reload page: {e}");
+                // 先向页面读取浏览状态，结果回到事件循环后再整页重载（BHV-settings-save-002）
+                let proxy = self.proxy.clone();
+                let read = self.webview.evaluate_script_with_callback(
+                    "window.__docDeskBrowseState ? window.__docDeskBrowseState() : null",
+                    move |json| {
+                        let _ = proxy.send_event(UserEvent::ReloadWithState(json));
+                    },
+                );
+                if let Err(e) = read {
+                    // 读取失败时仍重载，但没有可恢复的状态
+                    log_error!("Failed to read browsing state before reload: {e}");
+                    if let Err(e) = self.webview.load_url(&url) {
+                        log_error!("Failed to reload page: {e}");
+                    }
+                }
+            }
+            UserEvent::ReloadWithState(json) => {
+                let state = settings_save::parse_browse_state(&json);
+                match settings_save::reload_url(APP_PAGE_URL, state.as_ref()) {
+                    Ok(url) => {
+                        if let Err(e) = self.webview.load_url(&url) {
+                            log_error!("Failed to reload page: {e}");
+                        }
+                    }
+                    Err(e) => log_error!("Failed to build reload address: {e:#}"),
+                }
+                // 语言或主题可能已改变：已打开的全文视图需要以新设置重新打开（BHV-settings-save-007）
+                self.sync_fullview_settings(target);
+            }
+            UserEvent::SettingsDirtyChecked(dirty) => {
+                if dirty {
+                    // 与切换文件相同的「另存 / 放弃 / 取消」提示；确认后页面导航到 app://settings-continue
+                    let _ = self.webview.evaluate_script(
+                        "window.__docDeskAskSettingsSave && window.__docDeskAskSettingsSave()",
+                    );
+                } else {
+                    self.continue_pending_settings();
                 }
             }
             UserEvent::MainNav(url) => {
-                if url.trim_start_matches(APP_SCHEME).starts_with("settings") {
+                if url
+                    .trim_start_matches(APP_SCHEME)
+                    .starts_with("settings-continue")
+                {
+                    // 未保存编辑已保存或放弃，继续保存设置
+                    self.continue_pending_settings();
+                } else if url.trim_start_matches(APP_SCHEME).starts_with("settings") {
                     log_debug!("Clicked Settings, opening settings window");
                     self.open_settings(target);
                 } else if url.trim_start_matches(APP_SCHEME).starts_with("fullview") {
@@ -2519,6 +2650,7 @@ fn run() -> Result<()> {
         about: None,
         dbg_step: 0,
         fullview: None,
+        pending_settings: None,
     };
 
     // 启动流程在进入事件循环前结束；之后每个事件各自开始流程
