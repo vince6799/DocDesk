@@ -100,7 +100,7 @@ Not in scope：
 - spec-level: 需要沿用流程的派生线程使用 `spawn_in_flow`，它在创建线程时捕获父 span 并在新线程中进入它（例如打开发布页）。后台任务使用 `spawn_flow`，每次执行开始新的流程（扫描、更新检查）。监听线程与更新调度线程是长期运行的后台循环，不属于任何流程，使用普通线程，其日志显示 `-`（见 BHV-logging-005）。由用户采纳简报建议，并在审查后确认例外（审查发现 2）。
 - spec-level: 文件变化触发的扫描开始新的根流程，不继承监听线程的 trace id；监听循环本身的日志显示 `-`。由用户采纳简报建议。
 - spec-level: panic 钩子读取发生 panic 的线程当前的 span；若 span 已结束，显示 `-`。由用户采纳简报建议。
-- spec-level: 启动流程 `startup` 在进入事件循环（GUI）或监听循环（CLI）之前结束；之后每个事件或每次定时检查各自开始流程，因此启动流程不覆盖运行期的日志。由用户在审查后确认（审查发现 1）。
+- spec-level: 启动流程 `startup` 在进入事件循环（GUI）或监听循环（CLI）之前结束；之后每个事件或每次定时检查各自开始流程，因此启动流程不覆盖运行期的日志。启动流程结束后，既不在事件回调中、也不在任何流程中的主线程日志显示 `-`（BHV-logging-002）。由用户在审查后确认（审查发现 1、2）。
 - spec-level: 每次后台指纹扫描开始时输出一行 INFO 日志 `Background fingerprint scan started (generation N)`，用于在日志中标记扫描的开始；它的 trace id 由 BHV-logging-005 的运行时测试检查。这是对 spec 的补充说明，不改变行为的 Given/When/Then。由用户在审查后确认保留（审查发现 2）。
 
 ## Acceptance
