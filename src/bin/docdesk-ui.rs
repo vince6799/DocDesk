@@ -265,6 +265,8 @@ fn save_protocol(
     startup_started: Instant,
 ) -> impl Fn(WebViewId, Request<Vec<u8>>) -> Response<Cow<'static, [u8]>> + Send + Sync + 'static {
     move |_id, req| {
+        // 每个自定义协议请求（页面、文件、保存、扫描状态等）是一个 UI 请求流程
+        let _flow = docdesk::trace::flow("ui-request");
         if req.method().as_str() == "GET" {
             let path = req.uri().path();
             let query = req.uri().query().unwrap_or("");
@@ -2328,6 +2330,8 @@ impl Ui {
 
 fn main() {
     docdesk::trace::init_tracing();
+    // 启动流程：窗口与 WebView 的创建；事件循环中的事件各自开始流程（最内层优先）
+    let _startup = docdesk::trace::flow("startup");
     docdesk::install_panic_log();
     // GUI 程序没有终端可以显示错误，启动失败时用原生弹窗提示
     if let Err(e) = run() {
