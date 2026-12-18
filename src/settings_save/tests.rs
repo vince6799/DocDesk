@@ -315,8 +315,10 @@ fn bhv_settings_save_009_wiring_recent_max_updates_in_page() {
         TEMPLATE.contains("window.__docDeskSetRecentMax"),
         "page update entry missing"
     );
+    // Windows 检出的文件可能是 CRLF，统一换行后再比较多行片段
+    let template = TEMPLATE.replace("\r\n", "\n");
     assert!(
-        TEMPLATE.contains("renderTabs();\n  renderSidebar();"),
+        template.contains("renderTabs();\n  renderSidebar();"),
         "recent tab count not refreshed"
     );
 }
