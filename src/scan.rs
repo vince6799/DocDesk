@@ -1,4 +1,4 @@
-use crate::log_warn;
+use crate::{log_error, log_info, log_timing, log_warn};
 use std::collections::BTreeMap;
 use std::collections::hash_map::DefaultHasher;
 use std::fs;
@@ -849,4 +849,105 @@ mod lazy_tests {
         assert!(read_content(&cfg, "docs/a").is_err(), "目录不读取正文");
         let _ = fs::remove_dir_all(base);
     }
+}
+
+/// 后台指纹扫描的状态（UI 与扫描线程共享）。
+#[derive(Default)]
+pub struct FingerprintBaseline {
+    pub generation: u64,
+    pub value: Option<u64>,
+    pub scanning: bool,
+    pub processed: u64,
+    pub failed: bool,
+    pub retry_after: Option<std::time::Instant>,
+}
+
+/// 在独立的执行流程中运行一次后台指纹扫描（每次扫描开始自己的 trace id，见 BHV-logging-005）。
+/// 结果写入 `baseline`；指纹相对上次变化时调用 `on_changed`。
+/// `scan` 接收进度回调，通常是 `fingerprint_cancellable`。
+pub fn spawn_fingerprint_scan<F>(
+    scan: F,
+    generation: u64,
+    baseline: std::sync::Arc<std::sync::Mutex<FingerprintBaseline>>,
+    on_changed: impl FnOnce() + Send + 'static,
+    startup_started: std::time::Instant,
+    log_startup_completion: bool,
+) -> std::thread::JoinHandle<()>
+where
+    F: FnOnce(&mut dyn FnMut(u64)) -> Result<Option<u64>> + Send + 'static,
+{
+    crate::trace::spawn_flow(crate::trace::FLOW_SCAN, move || {
+        log_info!("Background fingerprint scan started (generation {generation})");
+        let scan_started = std::time::Instant::now();
+        let progress_state = baseline.clone();
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            scan(&mut |processed| {
+                if let Ok(mut state) = progress_state.lock()
+                    && state.generation == generation
+                {
+                    state.processed = processed;
+                }
+            })
+        }));
+        let result = match result {
+            Ok(result) => result,
+            Err(_) => {
+                if let Ok(mut state) = baseline.lock()
+                    && state.generation == generation
+                {
+                    state.scanning = false;
+                    state.failed = true;
+                    state.retry_after = Some(std::time::Instant::now() + Duration::from_secs(5));
+                }
+                log_warn!("Background fingerprint scan interrupted unexpectedly; retrying in 5s");
+                return;
+            }
+        };
+        let completed = match result {
+            Ok(Some(fingerprint)) => {
+                let mut changed = false;
+                if let Ok(mut state) = baseline.lock()
+                    && state.generation == generation
+                {
+                    changed = state.value.is_some_and(|previous| previous != fingerprint);
+                    state.value = Some(fingerprint);
+                    state.scanning = false;
+                    state.failed = false;
+                    state.retry_after = None;
+                }
+                if changed {
+                    on_changed();
+                }
+                true
+            }
+            Ok(None) => {
+                if let Ok(mut state) = baseline.lock()
+                    && state.generation == generation
+                {
+                    state.scanning = false;
+                    state.failed = true;
+                    state.retry_after = Some(std::time::Instant::now() + Duration::from_secs(5));
+                }
+                false
+            }
+            Err(error) => {
+                if let Ok(mut state) = baseline.lock()
+                    && state.generation == generation
+                {
+                    state.scanning = false;
+                    state.failed = true;
+                    state.retry_after = Some(std::time::Instant::now() + Duration::from_secs(5));
+                }
+                log_error!("Background fingerprint scan failed: {error:#}");
+                false
+            }
+        };
+        if completed && crate::timing_log_enabled() && log_startup_completion {
+            log_timing!(
+                "[startup] background fingerprint done: scan={:.1} ms, process={:.1} ms",
+                scan_started.elapsed().as_secs_f64() * 1000.0,
+                startup_started.elapsed().as_secs_f64() * 1000.0
+            );
+        }
+    })
 }
