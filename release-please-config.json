@@ -77,7 +77,8 @@
           "section": "🧹 杂项 / Chores",
           "hidden": true
         }
-      ]
+      ],
+      "include-component-in-tag": false
     }
   }
 }
