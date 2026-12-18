@@ -861,6 +861,8 @@ fn send_update_check(
 ) {
     let _ = proxy.send_event(UserEvent::UpdateCheckStarted);
     thread::spawn(move || {
+        // 每次检查是独立的流程，不沿用调度循环或事件的 trace id
+        let _flow = docdesk::trace::flow("update-check");
         let result =
             docdesk::update::check_for_update(env!("CARGO_PKG_VERSION"), &cache_path, force)
                 .map_err(|error| format!("{error:#}"));
@@ -1185,6 +1187,8 @@ fn start_background_fingerprint(
     }
 
     thread::spawn(move || {
+        // 扫描线程由监听线程派生，但开始自己的新流程（见 BHV-logging-005）
+        let _flow = docdesk::trace::flow("scan");
         let scan_started = Instant::now();
         let progress_state = baseline.clone();
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -2045,7 +2049,7 @@ impl Ui {
     fn open_update_release(&self) {
         if let Some(release) = &self.update_notice {
             let url = release.url.clone();
-            thread::spawn(move || {
+            docdesk::trace::spawn_in_flow(move || {
                 if let Err(error) = open::that(&url) {
                     log_error!("Failed to open GitHub Release page: {error}");
                 }
@@ -2392,6 +2396,7 @@ impl Ui {
 }
 
 fn main() {
+    docdesk::trace::init_tracing();
     docdesk::install_panic_log();
     // GUI 程序没有终端可以显示错误，启动失败时用原生弹窗提示
     if let Err(e) = run() {
@@ -2582,6 +2587,8 @@ fn run() -> Result<()> {
     };
 
     event_loop.run(move |event, target, control_flow| {
+        // 每个事件循环事件是一个执行流程（UI 请求、托盘、更新结果等）
+        let _flow = docdesk::trace::flow("ui-event");
         *control_flow = ControlFlow::Wait;
         match event {
             Event::NewEvents(StartCause::Init) => {

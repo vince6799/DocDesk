@@ -32,14 +32,14 @@ Not in scope：
 
 #### BHV-logging-001: 流程内的日志行带有该流程的 trace id
 
-- Status: planned
+- Status: active
 - Given: 一个执行流程已经开始，其 trace id 为 T
 - When: 该流程内写入一行日志
 - Then: 输出的这一行形如 `[<YYYY-MM-DD HH:MM:SS>,<LEVEL>,T] <文件名>:<行号> <消息>`，其中 T 与该流程的 trace id 相同
 
 #### BHV-logging-002: 流程外的日志行显示占位符
 
-- Status: planned
+- Status: active
 - Given: 没有任何执行流程处于活动状态
 - When: 写入一行日志
 - Then: 输出的这一行的 trace id 字段为 `-`
@@ -50,7 +50,7 @@ Not in scope：
 
 #### BHV-logging-003: 连续的两个流程使用不同的 trace id
 
-- Status: planned
+- Status: active
 - Given: 两个执行流程先后运行，例如两次连续的保存请求
 - When: 每个流程各写入一行日志
 - Then: 两行日志的 trace id 不同，且都是 UUID 文本形式
@@ -59,7 +59,7 @@ Not in scope：
 
 #### BHV-logging-004: 派生线程中的日志使用父流程的 trace id
 
-- Status: planned
+- Status: active
 - Given: 一个执行流程（trace id 为 T）派生了一个后台线程
 - When: 该线程写入一行日志
 - Then: 这一行的 trace id 为 T
@@ -68,7 +68,7 @@ Not in scope：
 
 #### BHV-logging-005: 文件变化触发的扫描使用新的 trace id
 
-- Status: planned
+- Status: active
 - Given: 监听线程检测到一次文件变化，并启动扫描
 - When: 监听线程本身写入一行日志，且扫描线程写入一行日志
 - Then: 监听线程的日志行 trace id 为 `-`；扫描线程的日志行 trace id 为一个新的 UUID，且与监听线程的 trace id 不同
@@ -77,7 +77,7 @@ Not in scope：
 
 #### BHV-logging-006: 扫描线程中的 panic 带有该流程的 trace id
 
-- Status: planned
+- Status: active
 - Given: 一个执行流程（trace id 为 T）的扫描线程发生 panic，并被 `catch_unwind` 捕获
 - When: panic 钩子写入日志
 - Then: 该日志行的 trace id 为 T
@@ -86,7 +86,7 @@ Not in scope：
 
 #### BHV-logging-007: 低于设定级别的日志不输出
 
-- Status: planned
+- Status: active
 - Given: 日志级别设为 `info`
 - When: 写入一行 `DEBUG` 级别的日志
 - Then: 该行不出现在标准错误输出或日志文件中

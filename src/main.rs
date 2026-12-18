@@ -6,7 +6,9 @@ use docdesk::config::{self, Cli};
 use docdesk::{index, watch_loop};
 
 fn main() -> Result<()> {
+    docdesk::trace::init_tracing();
     docdesk::install_panic_log();
+    let _startup = docdesk::trace::flow("startup");
     let cli = Cli::parse();
     let cfg = config::resolve(cli)?;
     docdesk::apply_log_settings(cfg.log_level, cfg.log_timing);
