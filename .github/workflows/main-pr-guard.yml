@@ -1,0 +1,41 @@
+# 约束进入 main 的 PR：只允许来自 develop、hotfix/* 的分支，以及 release-please 的发布 PR。
+# develop → main 的 PR 打开时自动套用 .github/PULL_REQUEST_TEMPLATE/release.md。
+name: main-pr-guard
+
+on:
+  pull_request:
+    branches: ["main"]
+    types: [opened, reopened, synchronize, edited]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  guard:
+    name: main-pr-guard
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check source branch
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+        run: |
+          case "$HEAD_REF" in
+            develop|hotfix/*|release-please--branches--main--*)
+              echo "允许的来源分支：$HEAD_REF"
+              ;;
+            *)
+              echo "::error::只允许从 develop、hotfix/* 或 release-please 发布 PR 向 main 提交，当前来源：$HEAD_REF"
+              exit 1
+              ;;
+          esac
+
+      - uses: actions/checkout@v4
+
+      - name: Apply release template (develop to main, on open)
+        if: github.head_ref == 'develop' && (github.event.action == 'opened' || github.event.action == 'reopened')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: gh pr edit "$PR_NUMBER" --repo "$REPO" --body-file .github/PULL_REQUEST_TEMPLATE/release.md
