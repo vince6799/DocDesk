@@ -21,7 +21,9 @@ use tao::dpi::LogicalSize;
 use tao::event::{Event, StartCause, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy, EventLoopWindowTarget};
 #[cfg(target_os = "macos")]
-use tao::platform::macos::{EventLoopWindowTargetExtMacOS, WindowBuilderExtMacOS};
+use tao::platform::macos::EventLoopWindowTargetExtMacOS;
+#[cfg(target_os = "macos")]
+use tao::platform::macos::WindowBuilderExtMacOS;
 use tao::window::{Fullscreen, Window, WindowBuilder};
 use tray_icon::menu::{Menu, MenuEvent, MenuItem};
 use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
@@ -859,6 +861,19 @@ fn app_window_icon() -> Option<tao::window::Icon> {
     tao::window::Icon::from_rgba(rgba, width, height).ok()
 }
 
+/// 弹出窗口（设置、关于）的构建器。macOS 上关闭自动合并标签页：
+/// 主窗口全屏时，系统会把新窗口合并为主窗口的标签页，而设置必须保持独立的弹出窗口。
+fn popup_window_builder() -> WindowBuilder {
+    #[cfg(target_os = "macos")]
+    {
+        WindowBuilder::new().with_automatic_window_tabbing(false)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        WindowBuilder::new()
+    }
+}
+
 fn send_reload(proxy: &EventLoopProxy<UserEvent>) {
     let _ = proxy.send_event(UserEvent::Reload(APP_PAGE_URL.into()));
 }
@@ -1634,13 +1649,11 @@ impl Ui {
         let html = SETTINGS_HTML.replacen("/*__INIT__*/null", &script_json(&init), 1);
 
         let result: Result<SettingsWindow> = (|| {
-            let window = WindowBuilder::new()
+            let window = popup_window_builder()
                 .with_title(docdesk::i18n::tr(self.cfg.lang, "s.title"))
                 .with_inner_size(LogicalSize::new(560.0, 620.0))
                 .with_min_inner_size(LogicalSize::new(520.0, 460.0))
                 .with_resizable(true)
-                // 主窗口全屏时，系统会把新窗口合并为标签页；设置窗口必须保持独立的弹出窗口
-                .with_automatic_window_tabbing(false)
                 .build(target)?;
             let webview = WebViewBuilder::new()
                 .with_html(&html)
@@ -2159,11 +2172,10 @@ impl Ui {
         let lang = self.cfg.lang;
         let update_status = self.update_status_text();
         let result: Result<AboutWindow> = (|| {
-            let window = WindowBuilder::new()
+            let window = popup_window_builder()
                 .with_title(docdesk::i18n::tr(lang, "about.title"))
                 .with_inner_size(LogicalSize::new(420.0, 220.0))
                 .with_resizable(false)
-                .with_automatic_window_tabbing(false)
                 .build(target)?;
             let webview = WebViewBuilder::new()
                 .with_html(about_html(lang, &update_status))
