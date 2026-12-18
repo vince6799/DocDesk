@@ -5,7 +5,7 @@ status: accepted
 scope: shared
 applies-to: ["src/**", "Cargo.toml"]
 decision-makers: ["Vince Ding"]
-revision: 1
+revision: 2
 superseded-by: null
 ---
 
@@ -38,7 +38,10 @@ Chosen option: "方案 A：用 `tracing` crate 的 span 承载 trace id", becaus
 具体约定（实现细节在 spec 阶段确定）：
 
 * 每个流程入口创建一个带 `trace_id` 字段的 span；入口在 `src/` 中的各处（见简报的入口清单）。
-* 每个 `thread::spawn` 在创建线程时捕获父 span，并在新线程中进入它。
+* 派生线程分三类，并通过 `trace` 模块的函数创建：
+  * 需要沿用父流程的线程（例如打开发布页）用 `spawn_in_flow`：在创建线程时捕获父 span，并在新线程中进入它。
+  * 每次执行都是独立流程的后台任务（例如扫描、更新检查）用 `spawn_flow`：在新线程中开始一个新的流程，不沿用父流程的 trace id。
+  * 长期运行的后台循环（监听线程、更新调度线程）用普通线程：它不属于任何流程，其日志显示 `-`。
 * 格式化器从当前 span 的作用域中读取 `trace_id`；没有 span 时输出 `-`。
 * `file!()` 与 `line!()` 由包装宏显式作为字段传入，使输出的文件名和行号仍指向调用点，而不是包装宏所在的文件。
 * 依赖：新增 `tracing` 与 `tracing-subscriber` 为 `Cargo.toml` 的直接依赖；`uuid` 作为直接依赖生成 UUID v4。版本号在 spec 阶段确定。
@@ -85,3 +88,4 @@ Not checked yet. 计划用单元测试验证格式化器从 span 中读取 trace
 ## Revisions
 
 * r1, 2026-12-18, initial. Proposed by Claude Haiku 5.5 (agent); accepted by Vince Ding on 2026-12-18.
+* r2, 2026-12-18, the thread convention of r1（「每个 `thread::spawn` 都捕获父 span」）改为三类派生线程：`spawn_in_flow`、`spawn_flow`、普通线程（长期循环）。传递机制（tracing span）不变。Decided by Vince Ding（审查发现 2）。
