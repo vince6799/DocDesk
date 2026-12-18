@@ -26,6 +26,12 @@ max-size-kb = 512
 # 日志目录（默认：应用所在目录）。写 "system" 使用系统默认日志目录
 # log-dir = "system"
 
+# 日志级别：error / warn / info（默认）/ debug；只输出不低于该级别的日志
+# log-level = "info"
+
+# 计时日志：记录启动阶段、页面生成和后台扫描的耗时（默认关闭）
+# log-timing = false
+
 # 最近浏览保留的文档数量（默认 100，超出时移除最早的记录）
 # recent-max = 100
 

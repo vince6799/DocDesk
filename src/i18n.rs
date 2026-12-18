@@ -1774,7 +1774,231 @@ const STRINGS: &[(&str, [&str; 4])] = &[
             "閉じるボタンの動作は exit または background にしてください。",
         ],
     ),
+    (
+        "s.logLevel",
+        ["日志级别", "日誌級別", "Log level", "ログレベル"],
+    ),
+    (
+        "s.logLevel.hint",
+        [
+            "只记录不低于所选级别的日志。调试级别还会记录页面操作等详细信息。",
+            "只記錄不低於所選級別的日誌。除錯級別還會記錄頁面操作等詳細資訊。",
+            "Only messages at or above the selected level are written. Debug also records detailed page operations.",
+            "選択したレベル以上のログのみ記録します。デバッグでは画面操作などの詳細も記録します。",
+        ],
+    ),
+    ("s.logLevel.error", ["错误", "錯誤", "Error", "エラー"]),
+    ("s.logLevel.warn", ["警告", "警告", "Warning", "警告"]),
+    ("s.logLevel.info", ["信息", "資訊", "Info", "情報"]),
+    ("s.logLevel.debug", ["调试", "除錯", "Debug", "デバッグ"]),
+    (
+        "s.logTiming",
+        ["计时日志", "計時日誌", "Timing log", "タイミングログ"],
+    ),
+    (
+        "s.logTiming.hint",
+        [
+            "记录启动阶段、页面生成和后台扫描的耗时，用于性能排查。",
+            "記錄啟動階段、頁面產生與背景掃描的耗時，用於效能排查。",
+            "Records how long startup stages, page generation and background scans take, for performance analysis.",
+            "起動段階、ページ生成、バックグラウンドスキャンの所要時間を記録します。性能調査用です。",
+        ],
+    ),
+    (
+        "err.logLevel",
+        [
+            "日志级别无效：{0}（可选 error、warn、info、debug）",
+            "日誌級別無效：{0}（可選 error、warn、info、debug）",
+            "Invalid log level: {0} (use error, warn, info or debug)",
+            "ログレベルが無効です: {0}（error、warn、info、debug のいずれか）",
+        ],
+    ),
+    (
+        "err.extChars",
+        [
+            "扩展名含非法字符: {0}",
+            "副檔名含非法字元: {0}",
+            "Extension contains invalid characters: {0}",
+            "拡張子に使用できない文字が含まれています: {0}",
+        ],
+    ),
+    (
+        "err.extEmpty",
+        [
+            "索引扩展名不能为空（例如 md,html,txt）",
+            "索引副檔名不能為空（例如 md,html,txt）",
+            "Index extensions cannot be empty (e.g. md,html,txt)",
+            "インデックス対象の拡張子を入力してください（例: md,html,txt）",
+        ],
+    ),
+    (
+        "err.generic",
+        [
+            "操作失败，详细信息请查看日志",
+            "操作失敗，詳細資訊請參閱日誌",
+            "Operation failed. See the log for details.",
+            "操作に失敗しました。詳細はログを確認してください。",
+        ],
+    ),
+    (
+        "err.internal",
+        ["内部错误", "內部錯誤", "Internal error", "内部エラー"],
+    ),
+    (
+        "err.database",
+        [
+            "数据库不可用",
+            "資料庫無法使用",
+            "Database unavailable",
+            "データベースが利用できません",
+        ],
+    ),
+    (
+        "err.unknownOp",
+        [
+            "未知操作：{0}",
+            "未知操作：{0}",
+            "Unknown operation: {0}",
+            "不明な操作: {0}",
+        ],
+    ),
+    (
+        "err.badRequest",
+        [
+            "请求格式错误",
+            "請求格式錯誤",
+            "Malformed request",
+            "リクエストの形式が正しくありません",
+        ],
+    ),
+    (
+        "err.postOnly",
+        [
+            "只支持 POST",
+            "僅支援 POST",
+            "Only POST is supported",
+            "POST のみ対応しています",
+        ],
+    ),
+    (
+        "err.outsideIndex",
+        [
+            "路径不属于任何索引目录",
+            "路徑不屬於任何索引目錄",
+            "Path does not belong to any index root",
+            "パスはどのインデックス対象フォルダーにも属していません",
+        ],
+    ),
+    (
+        "err.formField",
+        [
+            "表单缺少字段 {0}",
+            "表單缺少欄位 {0}",
+            "Missing form field {0}",
+            "フォームの項目がありません: {0}",
+        ],
+    ),
+    (
+        "err.intervalInt",
+        [
+            "定时检查间隔必须是整数（分钟）",
+            "定時檢查間隔必須是整數（分鐘）",
+            "Check interval must be an integer (minutes)",
+            "チェック間隔は整数（分）で指定してください",
+        ],
+    ),
+    (
+        "err.embedInt",
+        [
+            "单文件嵌入上限必须是整数（KB）",
+            "單檔嵌入上限必須是整數（KB）",
+            "Single-file embed limit must be an integer (KB)",
+            "単一ファイルの埋め込み上限は整数（KB）で指定してください",
+        ],
+    ),
+    (
+        "err.recentInt",
+        [
+            "最近浏览数量必须是整数",
+            "最近瀏覽數量必須是整數",
+            "Recent item count must be an integer",
+            "最近表示の件数は整数で指定してください",
+        ],
+    ),
+    (
+        "err.invalidDir",
+        [
+            "无效的目录路径",
+            "無效的目錄路徑",
+            "Invalid directory path",
+            "無効なフォルダーのパスです",
+        ],
+    ),
+    (
+        "err.invalidFile",
+        [
+            "无效的文件路径",
+            "無效的檔案路徑",
+            "Invalid file path",
+            "無効なファイルのパスです",
+        ],
+    ),
+    (
+        "err.notDir",
+        [
+            "不是目录",
+            "不是目錄",
+            "Not a directory",
+            "フォルダーではありません",
+        ],
+    ),
+    (
+        "err.notIndexable",
+        [
+            "不是可索引的文件",
+            "不是可索引的檔案",
+            "Not an indexable file",
+            "インデックス対象のファイルではありません",
+        ],
+    ),
 ];
+
+/// 带翻译键的错误：界面显示时按当前语言翻译，日志中使用英文
+#[derive(Debug)]
+pub struct KeyedError {
+    pub key: &'static str,
+    pub args: Vec<String>,
+}
+
+impl std::fmt::Display for KeyedError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let args: Vec<&str> = self.args.iter().map(String::as_str).collect();
+        f.write_str(&trf(Lang::En, self.key, &args))
+    }
+}
+
+impl std::error::Error for KeyedError {}
+
+/// 创建带翻译键的错误
+pub fn keyed_error(key: &'static str, args: &[&str]) -> anyhow::Error {
+    anyhow::Error::new(KeyedError {
+        key,
+        args: args.iter().map(|a| a.to_string()).collect(),
+    })
+}
+
+/// 返回给界面（网页、设置窗口、对话框）显示的错误文本，已按语言翻译。
+/// 没有对应翻译键的内部错误显示通用提示；具体原因只写入日志。
+pub fn ui_error_text(lang: Lang, err: &anyhow::Error) -> String {
+    if let Some(keyed) = err.downcast_ref::<KeyedError>() {
+        let args: Vec<&str> = keyed.args.iter().map(String::as_str).collect();
+        return trf(lang, keyed.key, &args);
+    }
+    if let Some(localized) = err.downcast_ref::<crate::save::LocalizedError>() {
+        return localized.ui.clone();
+    }
+    tr(lang, "err.generic").to_string()
+}
 
 /// 取得某语言的文本；找不到键时返回键本身
 pub fn tr(lang: Lang, key: &str) -> &'static str {

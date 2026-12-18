@@ -22,6 +22,7 @@ tao = "0.38.0"
 tray-icon = { version = "0.28", default-features = false, features = ["ksni"] }
 toml = "1.2.3"
 open = "5.4.5"
+png = "0.18"
 notify = "6.1.1"
 ureq = { version = "2.12.1", default-features = false, features = ["tls"] }
 url = "2.5.9"
@@ -35,3 +36,6 @@ path = "src/bin/docdesk-ui.rs"
 [[bin]]
 name = "docdesk-cli"
 path = "src/main.rs"
+
+[target.'cfg(windows)'.build-dependencies]
+winres = "0.1"

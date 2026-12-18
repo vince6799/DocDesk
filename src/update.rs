@@ -1,3 +1,4 @@
+use crate::{log_debug, log_info, log_warn};
 use std::fs;
 use std::path::Path;
 use std::sync::Mutex;
@@ -45,7 +46,7 @@ struct GithubRelease {
 pub fn check_for_update(current: &str, cache_path: &Path, force: bool) -> Result<CheckOutcome> {
     let _guard = CHECK_LOCK
         .lock()
-        .map_err(|_| anyhow::anyhow!("更新检查锁已损坏"))?;
+        .map_err(|_| anyhow::anyhow!("Update check lock is poisoned"))?;
     let mut cache = read_cache(cache_path);
     let now = unix_time();
 
@@ -55,7 +56,7 @@ pub fn check_for_update(current: &str, cache_path: &Path, force: bool) -> Result
             .is_some_and(|at| now.saturating_sub(at) < CHECK_INTERVAL.as_secs())
     {
         let age = now.saturating_sub(cache.checked_at.unwrap_or(now));
-        crate::log(&format!("Update check: using cached result ({age}s ago)"));
+        log_debug!("Update check: using cached result ({age}s ago)");
         return cached_outcome(current, &cache).map_or(Ok(CheckOutcome::UpToDate), Ok);
     }
 
@@ -72,14 +73,14 @@ pub fn check_for_update(current: &str, cache_path: &Path, force: bool) -> Result
         request = request.set("If-None-Match", etag);
     }
 
-    crate::log(&format!(
+    log_info!(
         "Update check: requesting {RELEASE_API} (current {current}, force {force}, ETag {})",
         if cache.etag.is_some() {
             "present"
         } else {
             "none"
         }
-    ));
+    );
     let response = match request.call() {
         Ok(response) => response,
         Err(ureq::Error::Status(304, response)) => {
@@ -153,14 +154,14 @@ pub fn check_for_update(current: &str, cache_path: &Path, force: bool) -> Result
     cache.release_url = Some(release.html_url.clone());
     save_cache(cache_path, &cache);
 
-    crate::log(&format!(
+    log_info!(
         "Update check complete: current {current}, latest {latest}, {}",
         if latest > current {
             "update available"
         } else {
             "up to date"
         }
-    ));
+    );
     if latest > current {
         Ok(CheckOutcome::Available(ReleaseInfo {
             version: latest.to_string(),
@@ -187,9 +188,7 @@ fn log_failure(stage: &str, detail: &str, body: &str) {
     } else {
         format!("{shown}{more}")
     };
-    crate::log(&format!(
-        "Update check failed ({stage}): {detail}\nRemote response body: {body_text}"
-    ));
+    log_warn!("Update check failed ({stage}): {detail}\nRemote response body: {body_text}");
 }
 
 /// 远端返回中与限流、请求追踪相关的响应头（用于排查 403/429 等情况）
@@ -261,7 +260,7 @@ fn save_cache(path: &Path, cache: &CheckCache) {
         Ok(())
     })();
     if let Err(error) = result {
-        crate::log(&format!("Failed to save update cache: {error:#}"));
+        log_warn!("Failed to save update cache: {error:#}");
     }
 }
 

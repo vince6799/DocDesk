@@ -56,7 +56,7 @@ fn page_json(
         "encodings": encodings,
         "lineEndings": line_endings,
         "stats": stats,
-        "startupProfile": std::env::var_os("DOCDESK_STARTUP_PROFILE").is_some(),
+        "startupProfile": crate::timing_log_enabled(),
     });
     to_script_json(&data)
 }

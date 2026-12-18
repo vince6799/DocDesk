@@ -63,105 +63,121 @@ button:disabled{opacity:.5;cursor:default;filter:none}
 </head>
 <body>
 <div class="form">
-<h1 data-i18n="s.title">设置</h1>
+<h1 data-i18n="s.title"></h1>
 
-<div id="settings-tabs" class="settings-tabs" role="tablist" aria-label="设置分类">
-  <button id="tab-indexing" class="settings-tab" type="button" role="tab" aria-controls="panel-indexing" aria-selected="true" tabindex="0" data-i18n="s.section.indexing">索引与扫描</button>
-  <button id="tab-application" class="settings-tab" type="button" role="tab" aria-controls="panel-application" aria-selected="false" tabindex="-1" data-i18n="s.section.application">界面与应用行为</button>
-  <button id="tab-data" class="settings-tab" type="button" role="tab" aria-controls="panel-data" aria-selected="false" tabindex="-1" data-i18n="s.section.data">日志与历史记录</button>
+<div id="settings-tabs" class="settings-tabs" role="tablist">
+  <button id="tab-indexing" class="settings-tab" type="button" role="tab" aria-controls="panel-indexing" aria-selected="true" tabindex="0" data-i18n="s.section.indexing"></button>
+  <button id="tab-application" class="settings-tab" type="button" role="tab" aria-controls="panel-application" aria-selected="false" tabindex="-1" data-i18n="s.section.application"></button>
+  <button id="tab-data" class="settings-tab" type="button" role="tab" aria-controls="panel-data" aria-selected="false" tabindex="-1" data-i18n="s.section.data"></button>
 </div>
 
 <section id="panel-indexing" class="settings-panel" role="tabpanel" aria-labelledby="tab-indexing" tabindex="0">
 
 <div class="field">
   <div class="root-head">
-    <label><span data-i18n="s.roots">索引根目录</span> <span id="rootCount" class="root-count"></span></label>
-    <button id="addRoot" type="button" data-i18n="s.roots.add">+ 添加目录</button>
+    <label><span data-i18n="s.roots"></span> <span id="rootCount" class="root-count"></span></label>
+    <button id="addRoot" type="button" data-i18n="s.roots.add"></button>
   </div>
   <div id="roots" class="root-list" role="list"></div>
   <div class="hint" id="rootsHint"></div>
 </div>
 
 <div class="field">
-  <label for="interval" data-i18n="s.interval">定时检查间隔（分钟）</label>
+  <label for="interval" data-i18n="s.interval"></label>
   <input id="interval" type="number" min="10" step="1">
-  <div class="hint" data-i18n="s.interval.hint">最小 10 分钟。每次检查只比较文件指纹，有变化才重新索引。</div>
+  <div class="hint" data-i18n="s.interval.hint"></div>
 </div>
 
 <div class="field">
-  <label for="maxsize" data-i18n="s.maxsize">单文件嵌入内容上限（KB）</label>
+  <label for="maxsize" data-i18n="s.maxsize"></label>
   <input id="maxsize" type="number" min="1" step="1">
-  <div class="hint" data-i18n="s.maxsize.hint">超过该大小的文件只列出，不显示内容。</div>
+  <div class="hint" data-i18n="s.maxsize.hint"></div>
 </div>
 
 <div class="field">
-  <label for="exts" data-i18n="s.exts">索引的文件扩展名</label>
+  <label for="exts" data-i18n="s.exts"></label>
   <input id="exts" type="text" spellcheck="false" placeholder="md, htm, html, txt, csv">
-  <div class="hint" data-i18n="s.exts.hint">逗号分隔，例如 md, html, txt。只有这些扩展名的文件会被索引。</div>
+  <div class="hint" data-i18n="s.exts.hint"></div>
 </div>
 
 <div class="field">
-  <label for="exclude"><span data-i18n="s.exclude">额外排除的目录名</span> <span id="excludeCount" class="hint" style="display:inline;font-weight:normal"></span></label>
+  <label for="exclude"><span data-i18n="s.exclude"></span> <span id="excludeCount" class="hint" style="display:inline;font-weight:normal"></span></label>
   <textarea id="exclude" rows="3" spellcheck="false"></textarea>
-  <div class="hint" data-i18n="s.exclude.hint">每行一个名称，匹配任意层级的同名目录；最多 100 个。默认排除项不计入。</div>
+  <div class="hint" data-i18n="s.exclude.hint"></div>
 </div>
 </section>
 
 <section id="panel-application" class="settings-panel" role="tabpanel" aria-labelledby="tab-application" tabindex="0" hidden>
 
 <div class="field">
-  <label for="theme" data-i18n="s.theme">主题</label>
+  <label for="theme" data-i18n="s.theme"></label>
   <select id="theme">
-    <option value="auto" data-i18n="s.theme.auto">跟随系统</option>
-    <option value="light" data-i18n="s.theme.light">浅色</option>
-    <option value="dark" data-i18n="s.theme.dark">深色</option>
+    <option value="auto" data-i18n="s.theme.auto"></option>
+    <option value="light" data-i18n="s.theme.light"></option>
+    <option value="dark" data-i18n="s.theme.dark"></option>
   </select>
 </div>
 
 <div class="field">
-  <label for="language" data-i18n="s.lang">界面语言</label>
+  <label for="language" data-i18n="s.lang"></label>
   <select id="language">
-    <option value="auto" data-i18n="s.lang.auto">跟随系统</option>
+    <option value="auto" data-i18n="s.lang.auto"></option>
     <option value="zh-CN">简体中文</option>
     <option value="zh-TW">繁體中文</option>
     <option value="en">English</option>
     <option value="ja">日本語</option>
   </select>
-  <div class="hint" data-i18n="s.lang.hint">修改后立即生效。</div>
+  <div class="hint" data-i18n="s.lang.hint"></div>
 </div>
 
 <div class="field">
-  <label for="closeBehavior" data-i18n="s.closeBehavior">关闭按钮行为</label>
+  <label for="closeBehavior" data-i18n="s.closeBehavior"></label>
   <select id="closeBehavior">
-    <option value="exit" data-i18n="s.closeBehavior.exit">退出程序</option>
-    <option value="background" data-i18n="s.closeBehavior.background">后台运行（托盘图标）</option>
+    <option value="exit" data-i18n="s.closeBehavior.exit"></option>
+    <option value="background" data-i18n="s.closeBehavior.background"></option>
   </select>
-  <div class="hint" data-i18n="s.closeBehavior.hint">后台运行时可通过托盘图标重新打开或退出程序。</div>
+  <div class="hint" data-i18n="s.closeBehavior.hint"></div>
 </div>
 
 <div class="field">
-  <label class="check-row"><input id="checkUpdates" type="checkbox" checked><span data-i18n="s.checkUpdates">自动检查更新</span></label>
-  <div class="hint" data-i18n="s.checkUpdates.hint">启动时和之后每 24 小时检查一次；只向 GitHub 查询版本，不上传本地文件或路径。</div>
+  <label class="check-row"><input id="checkUpdates" type="checkbox" checked><span data-i18n="s.checkUpdates"></span></label>
+  <div class="hint" data-i18n="s.checkUpdates.hint"></div>
 </div>
 </section>
 
 <section id="panel-data" class="settings-panel" role="tabpanel" aria-labelledby="tab-data" tabindex="0" hidden>
 
 <div class="field">
-  <label data-i18n="s.logdir">日志目录</label>
-  <label class="check-row"><input id="logSystem" name="logmode" type="radio" value="system"><span data-i18n="s.logdir.system">系统默认</span></label>
-  <label class="check-row"><input id="logCustom" name="logmode" type="radio" value="custom"><span data-i18n="s.logdir.custom">自定义</span></label>
+  <label data-i18n="s.logdir"></label>
+  <label class="check-row"><input id="logSystem" name="logmode" type="radio" value="system"><span data-i18n="s.logdir.system"></span></label>
+  <label class="check-row"><input id="logCustom" name="logmode" type="radio" value="custom"><span data-i18n="s.logdir.custom"></span></label>
   <div class="row">
     <input id="logdir" type="text" spellcheck="false">
-    <button id="pickLog" type="button" data-i18n="s.pick">选择…</button>
+    <button id="pickLog" type="button" data-i18n="s.pick"></button>
   </div>
-  <div class="hint" data-i18n="s.logdir.hint">系统默认使用上方显示的目录。自定义时目录必须可写，没有权限时会提示重新选择。</div>
+  <div class="hint" data-i18n="s.logdir.hint"></div>
 </div>
 
 <div class="field">
-  <label for="recent" data-i18n="s.recent">最近浏览数量</label>
+  <label for="logLevel" data-i18n="s.logLevel"></label>
+  <select id="logLevel">
+    <option value="error" data-i18n="s.logLevel.error"></option>
+    <option value="warn" data-i18n="s.logLevel.warn"></option>
+    <option value="info" data-i18n="s.logLevel.info"></option>
+    <option value="debug" data-i18n="s.logLevel.debug"></option>
+  </select>
+  <div class="hint" data-i18n="s.logLevel.hint"></div>
+</div>
+
+<div class="field">
+  <label class="check-row"><input id="logTiming" type="checkbox"><span data-i18n="s.logTiming"></span></label>
+  <div class="hint" data-i18n="s.logTiming.hint"></div>
+</div>
+
+<div class="field">
+  <label for="recent" data-i18n="s.recent"></label>
   <input id="recent" type="number" min="1" max="1000" step="1">
-  <div class="hint" data-i18n="s.recent.hint">超出数量时移除最早的记录（1–1000，默认 100）。</div>
+  <div class="hint" data-i18n="s.recent.hint"></div>
 </div>
 </section>
 
@@ -170,8 +186,8 @@ button:disabled{opacity:.5;cursor:default;filter:none}
 <div class="bottom">
 <div id="msg"></div>
 <div class="actions">
-  <button id="cancel" type="button" data-i18n="s.cancel">取消</button>
-  <button id="save" type="button" class="primary" data-i18n="s.save">保存并应用</button>
+  <button id="cancel" type="button" data-i18n="s.cancel"></button>
+  <button id="save" type="button" class="primary" data-i18n="s.save"></button>
 </div>
 </div>
 
@@ -238,6 +254,8 @@ function fill(v) {
   logCustomPath = v.logDirMode === "custom" ? v.logDir : "";
   applyLogMode(v.logDirMode !== "custom");
   $("recent").value = v.recentMax;
+  $("logLevel").value = v.logLevel || "info";
+  $("logTiming").checked = v.logTiming === true;
 }
 // 日志目录：系统默认（只读显示实际路径）或自定义（可编辑、可选择）
 let logCustomPath = "";
@@ -320,6 +338,8 @@ $("save").onclick = () => {
     language: $("language").value,
     closeBehavior: $("closeBehavior").value,
     checkUpdates: $("checkUpdates").checked,
+    logLevel: $("logLevel").value,
+    logTiming: $("logTiming").checked,
   });
 };
 

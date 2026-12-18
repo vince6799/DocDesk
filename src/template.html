@@ -214,27 +214,27 @@ body.max #list-toggle{display:none}
 <div id="main">
   <aside id="sidebar">
     <div id="tabs">
-      <button class="tab on" data-tab="dir"><span data-i18n="tab.dir">目录</span></button>
-      <button class="tab" data-tab="recent"><span data-i18n="tab.recent">最近浏览</span><span id="cnt-recent"></span></button>
-      <button class="tab" data-tab="fav"><span data-i18n="tab.fav">收藏</span><span id="cnt-fav"></span></button>
+      <button class="tab on" data-tab="dir"><span data-i18n="tab.dir"></span></button>
+      <button class="tab" data-tab="recent"><span data-i18n="tab.recent"></span><span id="cnt-recent"></span></button>
+      <button class="tab" data-tab="fav"><span data-i18n="tab.fav"></span><span id="cnt-fav"></span></button>
     </div>
     <div id="tree"></div>
     <div id="doclist"></div>
     <div id="scan-status" class="hidden" role="status" aria-live="polite"></div>
   </aside>
-  <div id="sidebar-grip" data-i18n-title="sidebar.resize" title="拖动调整目录宽度"></div>
+  <div id="sidebar-grip" data-i18n-title="sidebar.resize"></div>
   <section id="right">
     <div id="list-bar">
       <div class="seg">
-        <button id="view-list" data-i18n="list.view.list">列表</button>
-        <button id="view-icon" data-i18n="list.view.icon">图标</button>
+        <button id="view-list" data-i18n="list.view.list"></button>
+        <button id="view-icon" data-i18n="list.view.icon"></button>
       </div>
     </div>
     <div id="filelist"></div>
     <div id="splitter" data-i18n-title="splitter.title"></div>
     <div id="viewer">
       <div id="viewer-bar">
-        <div id="viewer-head" data-i18n="viewer.none">未选择文件</div>
+        <div id="viewer-head" data-i18n="viewer.none"></div>
         <button id="list-toggle" type="button">▲ 收起文件列表</button>
         <div id="viewer-tools">
           <button id="mode-render" data-i18n-title="mode.render.title">👁</button>
@@ -246,11 +246,11 @@ body.max #list-toggle{display:none}
         <button id="max" data-i18n-title="max.title">⤢</button>
         <button id="fullscreen" data-i18n-title="fs.title">⛶</button>
       </div>
-      <button id="fs-exit" type="button" data-i18n="fs.exit">按 Esc 退出全屏 ✕</button>
-      <div id="body"><div class="hint" data-i18n="hint.select">在左侧或上方列表中选择一个文件查看内容。</div></div>
+      <button id="fs-exit" type="button" data-i18n="fs.exit"></button>
+      <div id="body"><div class="hint" data-i18n="hint.select"></div></div>
       <div id="content-status" class="hidden" role="status" aria-live="off"></div>
-      <div id="encoding-menu" class="hidden" role="listbox" aria-label="Encoding"></div>
-      <div id="line-ending-menu" class="hidden" role="listbox" aria-label="Line endings"></div>
+      <div id="encoding-menu" class="hidden" role="listbox" data-i18n-aria="status.encoding"></div>
+      <div id="line-ending-menu" class="hidden" role="listbox" data-i18n-aria="status.lineEnding"></div>
     </div>
   </section>
 </div>
@@ -292,6 +292,7 @@ document.documentElement.lang = DATA.lang || "en";
 function applyStaticI18n() {
   document.querySelectorAll("[data-i18n]").forEach((e) => { e.textContent = T(e.dataset.i18n); });
   document.querySelectorAll("[data-i18n-title]").forEach((e) => { e.title = T(e.dataset.i18nTitle); });
+  document.querySelectorAll("[data-i18n-aria]").forEach((e) => { e.setAttribute("aria-label", T(e.dataset.i18nAria)); });
 }
 applyStaticI18n();
 
