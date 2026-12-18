@@ -34,6 +34,30 @@ review (`ddd-review`, in a session that did not write the change). Each step is 
 `.claude/skills/`; each reads and writes `.dd-dev/HANDOFF.md`. A pull request's description follows the repository's
 pull request template, filled in and passed with `gh pr create --body-file -`.
 
+## Branches and pull requests
+
+These are team rules. They apply to every AI agent and every contributor, and they are enforced for `main` and `develop`
+by a repository ruleset.
+
+- `main` is the release branch. Only the user opens a pull request to `main`, from `develop`, to make a release. Agents
+  never push to `main` or open a pull request to it.
+- `develop` is the development base. It receives pull requests from task bases only. Agents never push to `develop`
+  directly.
+- Every development task starts from `develop` and gets its own **task base** branch, named `<type>/<topic>`, where
+  `<type>` is the conventional commit type of the task (for example `feat/settings-save`).
+- Every step of the task works on its own branch made from the task base, named `<step>/<topic>` (for example
+  `explore/...`, `decide/...`, `spec/...`, `build/...`, `review/...`, `fix/...`). Its pull request targets the task
+  base, never `develop` or `main`.
+- Before creating a task base, update `develop`. To bring `develop` into a task base or a step branch, merge it
+  (`git merge develop`); do not rebase a branch that has been pushed.
+- When every step of the task is merged into the task base, open one pull request from the task base to `develop`. Its
+  title starts with a conventional commit type (`feat:`, `fix:`, `docs:`, `spec:`, `build:`, `ci:`, `test:`,
+  `chore:`), because the release notes are generated from these titles.
+- Merge pull requests with squash or rebase only; the history stays linear.
+- Agents running in parallel never share a task base; each agent uses its own.
+- Commit, push and open a pull request only when the user asks for it, and the user decides when each pull request
+  merges.
+
 ## Rules
 
 1. Before writing a spec or code, list the choices you are making. A choice needs an ADR when it has a real alternative
