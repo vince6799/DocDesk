@@ -1,0 +1,83 @@
+{
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+  "release-type": "rust",
+  "bump-minor-pre-major": true,
+  "bump-patch-for-minor-pre-major": true,
+  "include-v-in-tag": true,
+  "packages": {
+    ".": {
+      "changelog-path": "CHANGELOG.md",
+      "extra-files": [
+        {
+          "type": "generic",
+          "path": "packaging/macos/make-app.sh"
+        },
+        {
+          "type": "generic",
+          "path": "README.md"
+        },
+        {
+          "type": "generic",
+          "path": "README.ja.md"
+        },
+        {
+          "type": "generic",
+          "path": "README.zh-CN.md"
+        },
+        {
+          "type": "generic",
+          "path": "README.zh-TW.md"
+        },
+        {
+          "type": "generic",
+          "path": "site/index.html"
+        }
+      ],
+      "changelog-sections": [
+        {
+          "type": "feat",
+          "section": "✨ 新功能 / Features"
+        },
+        {
+          "type": "fix",
+          "section": "🐛 问题修复 / Bug Fixes"
+        },
+        {
+          "type": "perf",
+          "section": "⚡ 性能优化 / Performance"
+        },
+        {
+          "type": "refactor",
+          "section": "♻️ 重构 / Refactor"
+        },
+        {
+          "type": "docs",
+          "section": "📝 文档 / Docs"
+        },
+        {
+          "type": "spec",
+          "section": "📝 规格 / Specs"
+        },
+        {
+          "type": "build",
+          "section": "📦 构建 / Build"
+        },
+        {
+          "type": "ci",
+          "section": "👷 CI",
+          "hidden": true
+        },
+        {
+          "type": "test",
+          "section": "✅ 测试 / Tests",
+          "hidden": true
+        },
+        {
+          "type": "chore",
+          "section": "🧹 杂项 / Chores",
+          "hidden": true
+        }
+      ]
+    }
+  }
+}
