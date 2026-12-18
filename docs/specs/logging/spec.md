@@ -97,7 +97,7 @@ Not in scope：
 - ADR-shared-00002：trace id 由 `tracing` crate 的 span 承载，格式化器从 span 读取。
 - spec-level: 流程边界取「所有入口」（启动、扫描、文件变化、配置变更、更新检查、打开发布页、UI 请求、设置、全文视图、其它 UI 事件）。由用户在探索阶段选择，入口清单在简报中，不写成 ADR，因为它只是实现范围，可以随代码调整。
 - spec-level: trace id 的生成使用 `uuid` crate 的 v4，并作为直接依赖加入 `Cargo.toml`。版本号在 build 阶段确定。
-- spec-level: 每个 `thread::spawn` 在创建线程时捕获父 span，并在新线程中进入它。由用户采纳简报建议。
+- spec-level: 需要沿用流程的派生线程使用 `spawn_in_flow`，它在创建线程时捕获父 span 并在新线程中进入它（例如打开发布页）。后台任务使用 `spawn_flow`，每次执行开始新的流程（扫描、更新检查）。监听线程与更新调度线程是长期运行的后台循环，不属于任何流程，使用普通线程，其日志显示 `-`（见 BHV-logging-005）。由用户采纳简报建议，并在审查后确认例外（审查发现 2）。
 - spec-level: 文件变化触发的扫描开始新的根流程，不继承监听线程的 trace id；监听循环本身的日志显示 `-`。由用户采纳简报建议。
 - spec-level: panic 钩子读取发生 panic 的线程当前的 span；若 span 已结束，显示 `-`。由用户采纳简报建议。
 

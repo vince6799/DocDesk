@@ -155,6 +155,22 @@ where
     })
 }
 
+/// 在新线程中开始一个新的执行流程（不沿用父流程的 trace id），线程内执行 `f`。
+/// 用于后台任务（扫描、更新检查）：每次执行都是独立的流程。
+pub fn spawn_flow<F, T>(name: &'static str, f: F) -> JoinHandle<T>
+where
+    F: FnOnce() -> T + Send + 'static,
+    T: Send + 'static,
+{
+    let dispatch = tracing::Dispatch::default();
+    std::thread::spawn(move || {
+        tracing::dispatcher::with_default(&dispatch, || {
+            let _flow = flow(name);
+            f()
+        })
+    })
+}
+
 /// 输出一条日志事件（由 `log_at!` 宏调用）。
 pub fn emit(level: LogLevel, file: &str, line: u32, message: &str) {
     match level {

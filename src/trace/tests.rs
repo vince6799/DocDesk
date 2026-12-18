@@ -114,13 +114,9 @@ fn bhv_logging_005_scan_after_file_change_starts_new_flow() {
         });
         watcher.join().unwrap();
 
-        // 扫描线程：自己开始一个新的流程
-        let scan_dispatch = tracing::Dispatch::default();
-        let scan = thread::spawn(move || {
-            tracing::dispatcher::with_default(&scan_dispatch, || {
-                let _flow = flow("scan");
-                emit(LogLevel::Info, "src/scan.rs", 1, "scan");
-            });
+        // 扫描线程：与生产代码相同，通过 spawn_flow 开始一个新的流程
+        let scan = spawn_flow("scan", || {
+            emit(LogLevel::Info, "src/scan.rs", 1, "scan");
         });
         scan.join().unwrap();
     });
@@ -157,9 +153,43 @@ fn bhv_logging_006_panic_inside_flow_carries_flow_id() {
     );
 }
 
+// BHV-logging-006: 派生的扫描线程中 panic 的日志带有该流程的 trace id（真实线程，经 spawn_in_flow）
+#[test]
+fn bhv_logging_006_panic_in_spawned_thread_carries_flow_id() {
+    crate::install_panic_log();
+    let lines = capture(|| {
+        let _flow = flow("scan");
+        emit(LogLevel::Info, "src/scan.rs", 1, "before-thread-panic");
+        spawn_in_flow(|| {
+            let result = std::panic::catch_unwind(|| {
+                panic!("thread-boom");
+            });
+            assert!(result.is_err());
+        })
+        .join()
+        .unwrap();
+    });
+    let before = lines
+        .iter()
+        .find(|l| l.contains("before-thread-panic"))
+        .unwrap_or_else(|| panic!("missing marker line in {lines:?}"));
+    let panic_line = lines
+        .iter()
+        .find(|l| l.contains("Panic occurred") && l.contains("thread-boom"))
+        .unwrap_or_else(|| panic!("missing panic line in {lines:?}"));
+    assert_eq!(
+        trace_id_of(panic_line),
+        trace_id_of(before),
+        "panic line in the spawned thread does not carry the flow id: {panic_line}"
+    );
+}
+
 // BHV-logging-007: 低于设定级别的日志不输出
 #[test]
 fn bhv_logging_007_lines_below_configured_level_are_not_emitted() {
+    let _level_guard = crate::LOG_LEVEL_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
     crate::set_log_level(LogLevel::Info);
     let lines = capture(|| {
         log_debug!("hidden");

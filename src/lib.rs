@@ -312,6 +312,10 @@ pub fn watch_loop(cfg: &Config, mut last_fp: u64, mut on_indexed: impl FnMut()) 
     }
 }
 
+/// 修改全局日志级别的测试共用此锁，避免并行测试互相干扰。
+#[cfg(test)]
+pub(crate) static LOG_LEVEL_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 #[cfg(test)]
 mod log_tests {
     use super::*;
@@ -320,6 +324,9 @@ mod log_tests {
     fn log_is_written_to_file_and_oversized_log_is_rotated() {
         // 与程序入口一致：日志经由 tracing 订阅者输出
         trace::init_tracing();
+        let _level_guard = LOG_LEVEL_TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         let dir = std::env::temp_dir().join(format!("docdesk-log-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
