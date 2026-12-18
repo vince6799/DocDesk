@@ -21,7 +21,7 @@ use tao::dpi::LogicalSize;
 use tao::event::{Event, StartCause, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy, EventLoopWindowTarget};
 #[cfg(target_os = "macos")]
-use tao::platform::macos::EventLoopWindowTargetExtMacOS;
+use tao::platform::macos::{EventLoopWindowTargetExtMacOS, WindowBuilderExtMacOS};
 use tao::window::{Fullscreen, Window, WindowBuilder};
 use tray_icon::menu::{Menu, MenuEvent, MenuItem};
 use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
@@ -1639,6 +1639,8 @@ impl Ui {
                 .with_inner_size(LogicalSize::new(560.0, 620.0))
                 .with_min_inner_size(LogicalSize::new(520.0, 460.0))
                 .with_resizable(true)
+                // 主窗口全屏时，系统会把新窗口合并为标签页；设置窗口必须保持独立的弹出窗口
+                .with_automatic_window_tabbing(false)
                 .build(target)?;
             let webview = WebViewBuilder::new()
                 .with_html(&html)
@@ -2161,6 +2163,7 @@ impl Ui {
                 .with_title(docdesk::i18n::tr(lang, "about.title"))
                 .with_inner_size(LogicalSize::new(420.0, 220.0))
                 .with_resizable(false)
+                .with_automatic_window_tabbing(false)
                 .build(target)?;
             let webview = WebViewBuilder::new()
                 .with_html(about_html(lang, &update_status))
@@ -2234,6 +2237,12 @@ impl Ui {
             }
             UserEvent::SettingsDirtyChecked(dirty) => {
                 if dirty {
+                    // 提示框在主窗口里：先把主窗口拉到前面，否则会被设置窗口挡住
+                    if self.window.is_visible() {
+                        self.window.set_focus();
+                    } else {
+                        self.show_main(target);
+                    }
                     // 与切换文件相同的「另存 / 放弃 / 取消」提示；确认后页面导航到 app://settings-continue
                     let _ = self.webview.evaluate_script(
                         "window.__docDeskAskSettingsSave && window.__docDeskAskSettingsSave()",
