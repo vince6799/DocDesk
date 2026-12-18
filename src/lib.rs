@@ -4,6 +4,7 @@ pub mod render;
 pub mod save;
 pub mod scan;
 pub mod store;
+pub mod trace;
 pub mod update;
 
 use std::fs;
@@ -126,18 +127,9 @@ pub fn log_enabled(level: LogLevel) -> bool {
     level <= log_level()
 }
 
-/// 实际输出一行日志（宏内部使用）。格式：`[日期时间,LEVEL] 文件名:行号 消息`
-#[doc(hidden)]
-pub fn __write_log(level: LogLevel, file: &str, line: u32, message: &str) {
-    let name = Path::new(file)
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_else(|| file.to_string());
-    let text = format!(
-        "[{},{}] {name}:{line} {message}",
-        chrono::Local::now().format("%Y-%m-%d %H:%M:%S"),
-        level.as_str()
-    );
+/// 写出一行已格式化的日志：标准错误，并追加到日志文件（若已初始化）。
+/// 行格式由 `trace::FlowLayer` 决定。
+pub(crate) fn write_line(text: &str) {
     eprintln!("{text}");
     let path = LOG_PATH.lock().ok().and_then(|g| g.clone());
     if let Some(path) = path
@@ -153,7 +145,7 @@ macro_rules! log_at {
     ($level:expr, $($arg:tt)+) => {{
         let level: $crate::LogLevel = $level;
         if $crate::log_enabled(level) {
-            $crate::__write_log(level, file!(), line!(), &format!($($arg)+));
+            $crate::trace::emit(level, file!(), line!(), &format!($($arg)+));
         }
     }};
 }
@@ -312,6 +304,8 @@ pub fn watch_loop(cfg: &Config, mut last_fp: u64, mut on_indexed: impl FnMut()) 
     );
     loop {
         thread::sleep(cfg.interval);
+        // 每次定时检查是一个新的执行流程
+        let _flow = trace::flow("scan");
         if check_once(cfg, &mut last_fp) {
             on_indexed();
         }
@@ -324,6 +318,8 @@ mod log_tests {
 
     #[test]
     fn log_is_written_to_file_and_oversized_log_is_rotated() {
+        // 与程序入口一致：日志经由 tracing 订阅者输出
+        trace::init_tracing();
         let dir = std::env::temp_dir().join(format!("docdesk-log-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
@@ -335,7 +331,7 @@ mod log_tests {
         assert!(dir.join(format!("{LOG_FILE_NAME}.old")).exists());
         assert!(!path.exists() || fs::metadata(&path).unwrap().len() < MAX_LOG_BYTES);
 
-        // 输出格式：[日期时间,LEVEL] 文件名:行号 消息（行号为宏调用处）
+        // 输出格式：[日期时间,LEVEL,trace_id] 文件名:行号 消息（行号为宏调用处；不在流程内时 trace_id 为 -）
         let expected_line = line!() + 1;
         log_info!("hello-from-test");
         let text = fs::read_to_string(&path).unwrap();
@@ -344,7 +340,7 @@ mod log_tests {
             .find(|l| l.contains("hello-from-test"))
             .unwrap();
         assert!(line.starts_with('['), "{line}");
-        assert!(line.contains(",INFO] lib.rs:"), "{line}");
+        assert!(line.contains(",INFO,-] lib.rs:"), "{line}");
         assert!(
             line.ends_with(&format!("lib.rs:{expected_line} hello-from-test")),
             "{line}"
@@ -358,7 +354,7 @@ mod log_tests {
         log_warn!("kept-warning-message");
         let text = fs::read_to_string(&path).unwrap();
         assert!(!text.contains("filtered-out-message"));
-        assert!(text.contains(",WARN] lib.rs:"));
+        assert!(text.contains(",WARN,-] lib.rs:"));
         set_log_level(LogLevel::Info);
 
         let _ = fs::remove_dir_all(&dir);

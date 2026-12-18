@@ -21,6 +21,9 @@ sys-locale = "0.3"
 tao = "0.38.0"
 tray-icon = { version = "0.28", default-features = false, features = ["ksni"] }
 toml = "1.2.3"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", default-features = false, features = ["registry", "std"] }
+uuid = { version = "1", features = ["v4"] }
 open = "5.4.5"
 png = "0.18"
 notify = "6.1.1"
