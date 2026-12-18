@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.14](https://github.com/vince6799/DocDesk/compare/v0.1.13...v0.1.14) (2026-12-18)
+
+
+### 📝 文档 / Docs
+
+* update ci and rules ([#32](https://github.com/vince6799/DocDesk/issues/32)) ([e21a9db](https://github.com/vince6799/DocDesk/commit/e21a9db83ebfdcef9c8a0f71783503ef62fd581d))
+
 ## [0.1.13](https://github.com/vince6799/DocDesk/compare/v0.1.12...v0.1.13) (2026-12-18)
 
 
