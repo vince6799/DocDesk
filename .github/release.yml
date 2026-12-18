@@ -25,6 +25,8 @@ changelog:
     - title: 📝 文档与构建 / Docs & CI
       labels:
         - docs
+        - spec
+        - test
         - ci
         - build
         - chore
