@@ -1,0 +1,31 @@
+# 根据 PR 标题前缀自动加标签（如 "feat: ..." 加 feat 标签），使 .github/release.yml 能正确分类发布说明。
+name: pr-label
+
+on:
+  pull_request:
+    types: [opened, edited, reopened]
+
+permissions:
+  pull-requests: write
+
+jobs:
+  label:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Add label from title prefix
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          # 取标题中 "前缀(可选范围)!?:" 的前缀部分，例如 "feat(api)!: x" -> feat
+          prefix=$(printf '%s' "$PR_TITLE" | sed -n 's/^\([a-z]*\)\(([^)]*)\)\{0,1\}!\{0,1\}:.*/\1/p')
+          case "$prefix" in
+            feat|fix|perf|refactor|docs|spec|build|test|ci|chore)
+              gh pr edit "$PR_NUMBER" --repo "$REPO" --add-label "$prefix"
+              ;;
+            *)
+              echo "标题没有可识别的前缀，不加标签：$PR_TITLE"
+              ;;
+          esac
