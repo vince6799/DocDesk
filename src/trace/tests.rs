@@ -18,8 +18,7 @@ fn capture(f: impl FnOnce()) -> Vec<String> {
         sink.lock().unwrap().push(line.to_string());
     }));
     tracing::subscriber::with_default(subscriber, f);
-    let out = lines.lock().unwrap().clone();
-    out
+    lines.lock().unwrap().clone()
 }
 
 /// 取出日志行中 `[日期时间,LEVEL,trace_id]` 的 trace_id 字段。
