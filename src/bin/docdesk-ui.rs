@@ -31,9 +31,10 @@ use wry::http::{Request, Response};
 use wry::{WebView, WebViewBuilder, WebViewId};
 
 use docdesk::config::{self, Cli, Config, SettingsInput};
+use docdesk::i18n::keyed_error;
 use docdesk::store::{self, Store};
 use docdesk::update::{CheckOutcome, ReleaseInfo};
-use docdesk::{log, render, save, scan};
+use docdesk::{log_debug, log_error, log_info, log_timing, log_warn, render, save, scan};
 
 const SETTINGS_HTML: &str = include_str!("../settings.html");
 const APP_TITLE: &str = concat!("DocDesk v", env!("CARGO_PKG_VERSION"));
@@ -131,7 +132,7 @@ fn placeholder_html(lang: docdesk::i18n::Lang) -> String {
 /// 生成注入脚本：把齿轮按钮的标题替换为当前语言的「设置」
 fn inject_js(lang: docdesk::i18n::Lang) -> String {
     let title = serde_json::to_string(docdesk::i18n::tr(lang, "s.title"))
-        .unwrap_or_else(|_| "\"设置\"".into());
+        .unwrap_or_else(|_| "\"Settings\"".into());
     INJECT_JS.replace("__SETTINGS_JSON__", &title)
 }
 
@@ -262,22 +263,21 @@ fn save_protocol(
     baseline: Arc<Mutex<FingerprintBaseline>>,
     self_changes: SelfChangeRegistry,
     startup_started: Instant,
-    startup_profile: bool,
 ) -> impl Fn(WebViewId, Request<Vec<u8>>) -> Response<Cow<'static, [u8]>> + Send + Sync + 'static {
     move |_id, req| {
         if req.method().as_str() == "GET" {
             let path = req.uri().path();
             let query = req.uri().query().unwrap_or("");
             if path == "/profile" {
-                if startup_profile {
+                if docdesk::timing_log_enabled() {
                     let browser_ms = url::form_urlencoded::parse(query.as_bytes())
                         .find(|(key, _)| key == "first_paint_ms")
                         .map(|(_, value)| value.into_owned())
                         .unwrap_or_else(|| "unknown".into());
-                    log(&format!(
+                    log_timing!(
                         "[startup] first paint: browser={browser_ms} ms, process={:.1} ms",
                         startup_started.elapsed().as_secs_f64() * 1000.0
-                    ));
+                    );
                 }
                 return reply(200, "text/plain; charset=utf-8", b"ok".to_vec());
             }
@@ -308,12 +308,12 @@ fn save_protocol(
             };
             let request_started = Instant::now();
             let response = get_response(&shared, &store, path, query);
-            if startup_profile && path == "/app" {
-                log(&format!(
+            if docdesk::timing_log_enabled() && path == "/app" {
+                log_timing!(
                     "[startup] /app page generated: {:.1} ms, process={:.1} ms",
                     request_started.elapsed().as_secs_f64() * 1000.0,
                     startup_started.elapsed().as_secs_f64() * 1000.0
-                ));
+                );
             }
             return response;
         }
@@ -341,12 +341,22 @@ impl Drop for ActiveReadGuard {
     }
 }
 
-fn log_startup_profile(enabled: bool, started: Instant, stage: &str) {
-    if enabled {
-        log(&format!(
+/// 环境变量 DOCDESK_STARTUP_PROFILE 存在时强制开启计时日志（兼容旧用法）
+fn env_timing_override() -> bool {
+    std::env::var_os("DOCDESK_STARTUP_PROFILE").is_some()
+}
+
+/// 按配置应用日志级别与计时开关（启动时与保存设置后调用）
+fn apply_logging(cfg: &Config) {
+    docdesk::apply_log_settings(cfg.log_level, cfg.log_timing || env_timing_override());
+}
+
+fn log_startup_profile(started: Instant, stage: &str) {
+    {
+        log_timing!(
             "[startup] {stage}: {:.1} ms",
             started.elapsed().as_secs_f64() * 1000.0
-        ));
+        );
     }
 }
 
@@ -354,9 +364,7 @@ fn reply(status: u16, content_type: &str, body: Vec<u8>) -> Response<Cow<'static
     // 错误响应记录正文前 300 字符，便于定位是哪个请求失败
     if status >= 400 {
         let preview: String = String::from_utf8_lossy(&body).chars().take(300).collect();
-        log(&format!(
-            "Protocol response HTTP {status} ({content_type}): {preview}"
-        ));
+        log_warn!("Protocol response HTTP {status} ({content_type}): {preview}");
     }
     Response::builder()
         .status(status)
@@ -371,8 +379,10 @@ fn with_store<T>(
     store: &SharedStore,
     f: impl FnOnce(&mut Store) -> anyhow::Result<T>,
 ) -> anyhow::Result<T> {
-    let mut guard = store.lock().map_err(|_| anyhow!("内部错误"))?;
-    let db = guard.as_mut().ok_or_else(|| anyhow!("数据库不可用"))?;
+    let mut guard = store.lock().map_err(|_| keyed_error("err.internal", &[]))?;
+    let db = guard
+        .as_mut()
+        .ok_or_else(|| keyed_error("err.database", &[]))?;
     f(db)
 }
 
@@ -388,42 +398,51 @@ struct ListRequest {
     on: bool,
 }
 
+/// 当前界面语言（处理函数入口读取，失败时回退英文）
+fn ui_lang(shared: &Mutex<Config>) -> docdesk::i18n::Lang {
+    shared
+        .lock()
+        .map(|c| c.lang)
+        .unwrap_or(docdesk::i18n::Lang::En)
+}
+
 fn handle_lists(
     shared: &Mutex<Config>,
     store: &SharedStore,
     method: &str,
     body: &[u8],
 ) -> (u16, String) {
+    let lang = ui_lang(shared);
     let fail = |msg: String| serde_json::json!({"ok": false, "error": msg}).to_string();
     if method != "POST" {
-        return (405, fail("只支持 POST".into()));
+        return (405, fail(docdesk::i18n::tr(lang, "err.postOnly").into()));
     }
     let Ok(req) = serde_json::from_slice::<ListRequest>(body) else {
-        return (400, fail("请求格式错误".into()));
+        return (400, fail(docdesk::i18n::tr(lang, "err.badRequest").into()));
     };
     let cfg = match shared.lock() {
         Ok(c) => c.clone(),
-        Err(_) => return (500, fail("内部错误".into())),
+        Err(_) => return (500, fail(docdesk::i18n::tr(lang, "err.internal").into())),
     };
     // 只接受属于当前索引根目录的路径
     let Some((root, rel)) = to_key(&cfg, &req.path) else {
-        return (400, fail("路径不属于任何索引目录".into()));
+        return (
+            400,
+            fail(docdesk::i18n::tr(lang, "err.outsideIndex").into()),
+        );
     };
     let result = with_store(store, |db| match req.op.as_str() {
         "recent" => db.add_recent(&root, &rel, &req.title, cfg.recent_max),
         "fav" => db.set_favorite(&root, &rel, &req.title, req.on),
         "title" => db.set_title(&root, &rel, &req.title),
         "drop" => db.drop_path(&root, &rel),
-        other => Err(anyhow!("未知操作：{other}")),
+        other => Err(keyed_error("err.unknownOp", &[other])),
     });
     match result {
         Ok(()) => (200, serde_json::json!({"ok": true}).to_string()),
         Err(e) => {
-            log(&format!(
-                "Failed to save favorites/recent {}: {e:#}",
-                req.op
-            ));
-            (200, fail(format!("{e:#}")))
+            log_error!("Failed to save favorites/recent {}: {e:#}", req.op);
+            (200, fail(docdesk::i18n::ui_error_text(lang, &e)))
         }
     }
 }
@@ -449,7 +468,11 @@ fn get_response(
             let generated = chrono::Local::now().format("%Y-%m-%d %H:%M").to_string();
             match render::app_html(&cfg, &generated) {
                 Ok(html) => reply(200, "text/html; charset=utf-8", html.into_bytes()),
-                Err(e) => reply(500, TEXT, format!("{e:#}").into_bytes()),
+                Err(e) => reply(
+                    500,
+                    TEXT,
+                    docdesk::i18n::ui_error_text(ui_lang(shared), &e).into_bytes(),
+                ),
             }
         }
         "/lists" => {
@@ -471,7 +494,7 @@ fn get_response(
             let body = match lists {
                 Ok((recent, favs)) => json!({ "recent": to_json(recent), "favs": to_json(favs) }),
                 Err(e) => {
-                    log(&format!("Failed to read favorites/recent: {e:#}"));
+                    log_error!("Failed to read favorites/recent: {e:#}");
                     json!({ "recent": [], "favs": [] })
                 }
             };
@@ -513,16 +536,17 @@ fn handle_save(
     method: &str,
     body: &[u8],
 ) -> (u16, String) {
+    let lang = ui_lang(shared);
     let fail = |msg: String| serde_json::json!({"ok": false, "error": msg}).to_string();
     if method != "POST" {
-        return (405, fail("只支持 POST".into()));
+        return (405, fail(docdesk::i18n::tr(lang, "err.postOnly").into()));
     }
     let Ok(req) = serde_json::from_slice::<SaveRequest>(body) else {
-        return (400, fail("请求格式错误".into()));
+        return (400, fail(docdesk::i18n::tr(lang, "err.badRequest").into()));
     };
     let cfg = match shared.lock() {
         Ok(c) => c.clone(),
-        Err(_) => return (500, fail("内部错误".into())),
+        Err(_) => return (500, fail(docdesk::i18n::tr(lang, "err.internal").into())),
     };
     let self_change = self_changes.register(
         "save",
@@ -548,18 +572,14 @@ fn handle_save(
     self_change.finish(result.is_ok());
     match result {
         Ok((p, size)) => {
-            log(&format!("Saved: {}", p.display()));
+            log_info!("Saved: {}", p.display());
             (
                 200,
                 serde_json::json!({"ok": true, "size": size}).to_string(),
             )
         }
         Err(e) => {
-            log(&format!(
-                "Save failed {}: {}",
-                req.path,
-                save::log_message(&e)
-            ));
+            log_error!("Save failed {}: {}", req.path, save::log_message(&e));
             if let Some(missing) = e.downcast_ref::<save::SourceParentMissing>() {
                 (
                     200,
@@ -586,7 +606,7 @@ fn handle_save(
                     serde_json::json!({"ok": false, "code": "source_exists"}).to_string(),
                 )
             } else {
-                (200, fail(format!("{e:#}")))
+                (200, fail(docdesk::i18n::ui_error_text(lang, &e)))
             }
         }
     }
@@ -698,16 +718,17 @@ fn handle_op(
     method: &str,
     body: &[u8],
 ) -> (u16, String) {
+    let lang = ui_lang(shared);
     let fail = |msg: String| serde_json::json!({"ok": false, "error": msg}).to_string();
     if method != "POST" {
-        return (405, fail("只支持 POST".into()));
+        return (405, fail(docdesk::i18n::tr(lang, "err.postOnly").into()));
     }
     let Ok(req) = serde_json::from_slice::<OpRequest>(body) else {
-        return (400, fail("请求格式错误".into()));
+        return (400, fail(docdesk::i18n::tr(lang, "err.badRequest").into()));
     };
     let cfg = match shared.lock() {
         Ok(c) => c.clone(),
-        Err(_) => return (500, fail("内部错误".into())),
+        Err(_) => return (500, fail(docdesk::i18n::tr(lang, "err.internal").into())),
     };
     let self_change = self_changes.register(&req.op, self_op_paths(&cfg, &req));
     let result: anyhow::Result<String> = match req.op.as_str() {
@@ -716,12 +737,12 @@ fn handle_op(
         "rename" => save::rename(&cfg.roots, &cfg.extensions, &req.path, &req.name, cfg.lang),
         "delete" => save::delete(&cfg.roots, &req.path, cfg.lang).map(|_| String::new()),
         "move" => save::move_into(&cfg.roots, &req.path, &req.dest, cfg.lang),
-        other => Err(anyhow::anyhow!("未知操作：{other}")),
+        other => Err(keyed_error("err.unknownOp", &[other])),
     };
     self_change.finish(result.is_ok());
     match result {
         Ok(new_path) => {
-            log(&format!("File op {}: {} -> {}", req.op, req.path, new_path));
+            log_info!("File op {}: {} -> {}", req.op, req.path, new_path);
             // 收藏 / 最近浏览同步：改名、移动更新路径，删除移除记录
             let synced = match (
                 req.op.as_str(),
@@ -735,7 +756,7 @@ fn handle_op(
                 _ => Ok(()),
             };
             if let Err(e) = synced {
-                log(&format!("Failed to sync favorites/recent: {e:#}"));
+                log_error!("Failed to sync favorites/recent: {e:#}");
             }
             // 页面按层加载，操作结果由页面本地更新，不需要重新索引
             (
@@ -744,13 +765,13 @@ fn handle_op(
             )
         }
         Err(e) => {
-            log(&format!(
+            log_error!(
                 "File op failed {} {}: {}",
                 req.op,
                 req.path,
                 save::log_message(&e)
-            ));
-            (200, fail(format!("{e:#}")))
+            );
+            (200, fail(docdesk::i18n::ui_error_text(lang, &e)))
         }
     }
 }
@@ -791,26 +812,37 @@ struct Ui {
 /// GUI 页面地址：由自定义协议实时生成（只含每个根目录的第一层，其余按需读取）
 const APP_PAGE_URL: &str = "doc-reader://localhost/app";
 
-/// 简单的 DocDesk 文档图标，直接生成 RGBA 像素，避免运行时依赖外部图标文件。
-fn app_tray_icon() -> Result<Icon> {
-    const SIZE: u32 = 32;
-    let mut rgba = vec![0_u8; (SIZE * SIZE * 4) as usize];
-    for y in 4..28 {
-        for x in 7..25 {
-            let i = ((y * SIZE + x) * 4) as usize;
-            let folded_corner = x >= 19 && y <= 10 && x + y <= 29;
-            let text_line = (y == 14 || y == 18 || y == 22) && (11..=21).contains(&x);
-            let (r, g, b) = if text_line {
-                (240, 246, 255)
-            } else if folded_corner {
-                (118, 174, 250)
-            } else {
-                (44, 118, 230)
-            };
-            rgba[i..i + 4].copy_from_slice(&[r, g, b, 255]);
-        }
+/// 应用图标（256×256 RGBA PNG），托盘图标与窗口图标共用，和安装包里的图标保持一致
+const APP_ICON_PNG: &[u8] = include_bytes!("../../packaging/linux/docdesk.png");
+
+/// 解码应用图标为 RGBA 像素，返回 (像素, 宽, 高)
+fn app_icon_rgba() -> Result<(Vec<u8>, u32, u32)> {
+    let mut reader = png::Decoder::new(std::io::Cursor::new(APP_ICON_PNG))
+        .read_info()
+        .context("Failed to read application icon")?;
+    let size = reader
+        .output_buffer_size()
+        .context("Application icon is too large")?;
+    let mut buf = vec![0; size];
+    let info = reader
+        .next_frame(&mut buf)
+        .context("Failed to decode application icon")?;
+    if info.color_type != png::ColorType::Rgba || info.bit_depth != png::BitDepth::Eight {
+        return Err(anyhow!("Application icon must be 8-bit RGBA"));
     }
-    Icon::from_rgba(rgba, SIZE, SIZE).context("Failed to generate system tray icon")
+    buf.truncate(info.buffer_size());
+    Ok((buf, info.width, info.height))
+}
+
+fn app_tray_icon() -> Result<Icon> {
+    let (rgba, width, height) = app_icon_rgba()?;
+    Icon::from_rgba(rgba, width, height).context("Failed to create system tray icon image")
+}
+
+/// 主窗口图标（macOS 使用 .app 包里的 icns，此处主要服务 Linux / Windows 运行时）
+fn app_window_icon() -> Option<tao::window::Icon> {
+    let (rgba, width, height) = app_icon_rgba().ok()?;
+    tao::window::Icon::from_rgba(rgba, width, height).ok()
 }
 
 fn send_reload(proxy: &EventLoopProxy<UserEvent>) {
@@ -1088,10 +1120,7 @@ fn sync_filesystem_watches(
         if wanted.contains(&root) {
             retained.push(root);
         } else if let Err(error) = watcher.unwatch(&root) {
-            log(&format!(
-                "Failed to stop watching root {}: {error}",
-                root.display()
-            ));
+            log_warn!("Failed to stop watching root {}: {error}", root.display());
             retained.push(root);
         }
     }
@@ -1103,10 +1132,10 @@ fn sync_filesystem_watches(
         }
         match watcher.watch(&root, RecursiveMode::Recursive) {
             Ok(()) => {
-                log(&format!("Started watching root: {}", root.display()));
+                log_info!("Started watching root: {}", root.display());
                 watched_roots.push(root);
             }
-            Err(error) => log(&format!("Failed to watch root {}: {error}", root.display())),
+            Err(error) => log_error!("Failed to watch root {}: {error}", root.display()),
         }
     }
 }
@@ -1136,7 +1165,6 @@ fn start_background_fingerprint(
     proxy: EventLoopProxy<UserEvent>,
     active_cancel: &mut Option<Arc<AtomicBool>>,
     startup_started: Instant,
-    startup_profile: bool,
     log_startup_completion: bool,
     compare_existing: bool,
 ) {
@@ -1178,7 +1206,7 @@ fn start_background_fingerprint(
                     state.failed = true;
                     state.retry_after = Some(Instant::now() + Duration::from_secs(5));
                 }
-                log("Background fingerprint scan interrupted unexpectedly; retrying in 5s");
+                log_warn!("Background fingerprint scan interrupted unexpectedly; retrying in 5s");
                 return;
             }
         };
@@ -1217,16 +1245,16 @@ fn start_background_fingerprint(
                     state.failed = true;
                     state.retry_after = Some(Instant::now() + Duration::from_secs(5));
                 }
-                log(&format!("Background fingerprint scan failed: {error:#}"));
+                log_error!("Background fingerprint scan failed: {error:#}");
                 false
             }
         };
-        if completed && startup_profile && log_startup_completion {
-            log(&format!(
+        if completed && docdesk::timing_log_enabled() && log_startup_completion {
+            log_timing!(
                 "[startup] background fingerprint done: scan={:.1} ms, process={:.1} ms",
                 scan_started.elapsed().as_secs_f64() * 1000.0,
                 startup_started.elapsed().as_secs_f64() * 1000.0
-            ));
+            );
         }
     });
 }
@@ -1242,7 +1270,6 @@ fn spawn_watcher(
     active_reads: Arc<AtomicUsize>,
     baseline: Arc<Mutex<FingerprintBaseline>>,
     startup_started: Instant,
-    startup_profile: bool,
 ) {
     thread::spawn(move || {
         let mut cfg = cfg;
@@ -1266,7 +1293,7 @@ fn spawn_watcher(
                             let mut external_paths = Vec::new();
                             if event.paths.is_empty() {
                                 if current_filter.includes(&event) {
-                                    external_paths.push("<事件没有路径>".to_owned());
+                                    external_paths.push("<event has no paths>".to_owned());
                                 }
                             } else {
                                 for path in &event.paths {
@@ -1304,9 +1331,7 @@ fn spawn_watcher(
                             .map(|(operation, path)| format!("{operation}: {path}"))
                             .collect::<Vec<_>>()
                             .join(", ");
-                        log(&format!(
-                            "Ignoring self-initiated filesystem notification: {details}"
-                        ));
+                        log_debug!("Ignoring self-initiated filesystem notification: {details}");
                     }
                     if !classified.1.is_empty() {
                         if let Ok(mut last_event) = callback_activity.lock() {
@@ -1326,24 +1351,24 @@ fn spawn_watcher(
                             } else {
                                 String::new()
                             };
-                            log(&format!(
+                            log_info!(
                                 "External filesystem change detected: kind={:?}, paths={paths}{suffix}; queued for coalesced scan",
                                 event.kind
-                            ));
+                            );
                             if event_tx.send(WatcherCommand::FilesystemChanged).is_err() {
                                 callback_queued.store(false, Ordering::Relaxed);
                             }
                         }
                     }
                 }
-                Err(error) => log(&format!("Filesystem watcher error: {error}")),
+                Err(error) => log_error!("Filesystem watcher error: {error}"),
             },
         ) {
             Ok(watcher) => Some(watcher),
             Err(error) => {
-                log(&format!(
+                log_warn!(
                     "Failed to start filesystem watcher, falling back to periodic scan: {error}"
-                ));
+                );
                 None
             }
         };
@@ -1359,7 +1384,6 @@ fn spawn_watcher(
                 proxy.clone(),
                 &mut active_cancel,
                 startup_started,
-                startup_profile,
                 true,
                 false,
             );
@@ -1367,10 +1391,10 @@ fn spawn_watcher(
             state.value = Some(0);
         }
 
-        log(&format!(
+        log_info!(
             "Checking fingerprints every {} min and watching roots for changes",
             cfg.interval.as_secs() / 60
-        ));
+        );
         let mut next_periodic = Instant::now() + cfg.interval;
         let mut observed_activity = None;
         let mut quiet_deadline = None;
@@ -1409,7 +1433,7 @@ fn spawn_watcher(
                     let compare_existing = value.is_some();
                     if scan_for_fs_change {
                         event_queued.store(false, Ordering::Relaxed);
-                        log("Detected root changes, starting coalesced fingerprint scan");
+                        log_debug!("Detected root changes, starting coalesced fingerprint scan");
                     }
                     start_background_fingerprint(
                         cfg.clone(),
@@ -1419,7 +1443,6 @@ fn spawn_watcher(
                         proxy.clone(),
                         &mut active_cancel,
                         startup_started,
-                        startup_profile,
                         false,
                         compare_existing,
                     );
@@ -1467,10 +1490,10 @@ fn spawn_watcher(
                         fs_refresh_due = false;
                         quiet_deadline = None;
                         max_deadline = None;
-                        log(&format!(
+                        log_info!(
                             "Index scope updated ({} roots), recomputing fingerprint",
                             cfg.roots.len()
-                        ));
+                        );
                         if cfg.root_is_set() {
                             start_background_fingerprint(
                                 cfg.clone(),
@@ -1480,7 +1503,6 @@ fn spawn_watcher(
                                 proxy.clone(),
                                 &mut active_cancel,
                                 startup_started,
-                                startup_profile,
                                 false,
                                 false,
                             );
@@ -1498,7 +1520,9 @@ fn spawn_watcher(
                             }
                         }
                     } else {
-                        log("Config updated, index scope unchanged, skipping fingerprint scan");
+                        log_debug!(
+                            "Config updated, index scope unchanged, skipping fingerprint scan"
+                        );
                     }
                     send_reload(&proxy);
                 }
@@ -1557,20 +1581,20 @@ fn settings_from_url(url: &str) -> Result<SettingsInput> {
             .query_pairs()
             .find(|(k, _)| k == key)
             .map(|(_, v)| v.into_owned())
-            .ok_or_else(|| anyhow!("表单缺少字段 {key}"))
+            .ok_or_else(|| keyed_error("err.formField", &[key]))
     };
     let interval_minutes: u64 = get("intervalMinutes")?
         .trim()
         .parse()
-        .map_err(|_| anyhow!("定时检查间隔必须是整数（分钟）"))?;
+        .map_err(|_| keyed_error("err.intervalInt", &[]))?;
     let max_size_kb: u64 = get("maxSizeKb")?
         .trim()
         .parse()
-        .map_err(|_| anyhow!("单文件嵌入上限必须是整数（KB）"))?;
+        .map_err(|_| keyed_error("err.embedInt", &[]))?;
     let recent_max: u64 = get("recentMax")?
         .trim()
         .parse()
-        .map_err(|_| anyhow!("最近浏览数量必须是整数"))?;
+        .map_err(|_| keyed_error("err.recentInt", &[]))?;
     // 根目录可能出现多次（每个目录一个 root 参数）
     let roots: Vec<String> = parsed
         .query_pairs()
@@ -1606,6 +1630,16 @@ fn settings_from_url(url: &str) -> Result<SettingsInput> {
             .find(|(k, _)| k == "checkUpdates")
             .map(|(_, v)| v == "true")
             .unwrap_or(true),
+        log_level: parsed
+            .query_pairs()
+            .find(|(k, _)| k == "logLevel")
+            .map(|(_, v)| v.into_owned())
+            .unwrap_or_default(),
+        log_timing: parsed
+            .query_pairs()
+            .find(|(k, _)| k == "logTiming")
+            .map(|(_, v)| v == "true")
+            .unwrap_or(false),
     })
 }
 
@@ -1640,6 +1674,8 @@ impl Ui {
             "language": self.cfg.lang_setting.map(|l| l.code()).unwrap_or("auto"),
             "closeBehavior": self.cfg.close_behavior.as_str(),
             "checkUpdates": self.cfg.check_updates,
+            "logLevel": self.cfg.log_level.code(),
+            "logTiming": self.cfg.log_timing,
             "lang": self.cfg.lang.code(),
             "i18n": docdesk::i18n::table(self.cfg.lang),
         });
@@ -1663,12 +1699,13 @@ impl Ui {
             Ok(s) => {
                 let size = s.window.inner_size();
                 self.settings = Some(s);
-                log(&format!(
+                log_debug!(
                     "Settings window opened ({}x{} physical px)",
-                    size.width, size.height
-                ));
+                    size.width,
+                    size.height
+                );
             }
-            Err(e) => log(&format!("Failed to open settings window: {e:#}")),
+            Err(e) => log_error!("Failed to open settings window: {e:#}"),
         }
     }
 
@@ -1676,7 +1713,7 @@ impl Ui {
         if let Some(s) = &self.settings
             && let Err(e) = s.webview.evaluate_script(script)
         {
-            log(&format!("Settings page IPC failed: {e}"));
+            log_error!("Settings page IPC failed: {e}");
         }
     }
 
@@ -1727,7 +1764,7 @@ impl Ui {
             }
             "cancel" => self.settings = None,
             "save" => self.save_settings(url),
-            other => log(&format!("Unknown settings action: {other}")),
+            other => log_warn!("Unknown settings action: {other}"),
         }
     }
 
@@ -1770,13 +1807,14 @@ impl Ui {
         match result {
             Ok(new_cfg) => {
                 let language_changed = new_cfg.lang != self.cfg.lang;
+                apply_logging(&new_cfg);
                 if new_cfg.log_dir != self.cfg.log_dir {
                     // 日志目录变化：切换到新目录（init_log 会在新位置继续写日志）
                     if let Err(e) = docdesk::init_log(&new_cfg.log_dir) {
-                        log(&format!("Failed to switch log directory: {e:#}"));
+                        log_error!("Failed to switch log directory: {e:#}");
                     }
                 }
-                log(&format!(
+                log_info!(
                     "Settings saved to {}: {} roots, interval {} min, language {}, log dir {}, check updates {}",
                     new_cfg.config_path.display(),
                     new_cfg.roots.len(),
@@ -1784,7 +1822,7 @@ impl Ui {
                     new_cfg.lang.code(),
                     new_cfg.log_dir.display(),
                     new_cfg.check_updates
-                ));
+                );
                 self.cfg = new_cfg.clone();
                 if let Ok(mut g) = self.shared_cfg.lock() {
                     *g = new_cfg.clone();
@@ -1793,7 +1831,7 @@ impl Ui {
                     self.tray = None;
                     self.update_menu_item = None;
                     if let Err(e) = self.ensure_tray() {
-                        log(&format!("Failed to update system tray: {e:#}"));
+                        log_error!("Failed to update system tray: {e:#}");
                     }
                 }
                 let _ = self.tx.send(WatcherCommand::Config(Box::new(new_cfg)));
@@ -1806,7 +1844,7 @@ impl Ui {
                     let bad_path = bad.path.clone();
                     self.pick_writable_log_dir(&bad_path);
                 }
-                let text = format!("{e:#}");
+                let text = docdesk::i18n::ui_error_text(self.cfg.lang, &e);
                 let js = format!(
                     "onSaveResult(false, {})",
                     serde_json::to_string(&text).unwrap_or_default()
@@ -1842,7 +1880,6 @@ impl Ui {
                         self.scan_status.clone(),
                         self.self_changes.clone(),
                         Instant::now(),
-                        false,
                     ),
                 )
                 .build(&window)?;
@@ -1851,16 +1888,16 @@ impl Ui {
         match result {
             Ok(f) => {
                 self.fullview = Some(f);
-                log(&format!("Opened content fullscreen window: {path}"));
+                log_debug!("Opened content fullscreen window: {path}");
             }
-            Err(e) => log(&format!("Failed to open content fullscreen window: {e:#}")),
+            Err(e) => log_error!("Failed to open content fullscreen window: {e:#}"),
         }
     }
 
     /// 关闭内容区全屏窗口（主窗口不受影响）
     fn close_fullview(&mut self) {
         if self.fullview.take().is_some() {
-            log("Closed content fullscreen window");
+            log_debug!("Closed content fullscreen window");
         }
     }
 
@@ -1926,7 +1963,7 @@ impl Ui {
             .context("Failed to create system tray icon")?;
         self.tray = Some(tray);
         self.update_menu_item = Some(update_item);
-        log("System tray icon created");
+        log_info!("System tray icon created");
         Ok(())
     }
 
@@ -1977,7 +2014,7 @@ impl Ui {
             if let Err(error) = about._webview.evaluate_script(&format!(
                 "document.getElementById('update-status').textContent = {text};"
             )) {
-                log(&format!("Failed to update about page status: {error}"));
+                log_warn!("Failed to update about page status: {error}");
             }
         }
     }
@@ -1996,16 +2033,12 @@ impl Ui {
         const SCRIPT: &str =
             "window.__docDeskRefreshIndexedData && window.__docDeskRefreshIndexedData()";
         if let Err(error) = self.webview.evaluate_script(SCRIPT) {
-            log(&format!(
-                "Failed to notify main page to refresh index: {error}"
-            ));
+            log_warn!("Failed to notify main page to refresh index: {error}");
         }
         if let Some(fullview) = &self.fullview
             && let Err(error) = fullview.webview.evaluate_script(SCRIPT)
         {
-            log(&format!(
-                "Failed to notify fullscreen page to refresh index: {error}"
-            ));
+            log_warn!("Failed to notify fullscreen page to refresh index: {error}");
         }
     }
 
@@ -2014,7 +2047,7 @@ impl Ui {
             let url = release.url.clone();
             thread::spawn(move || {
                 if let Err(error) = open::that(&url) {
-                    log(&format!("Failed to open GitHub Release page: {error}"));
+                    log_error!("Failed to open GitHub Release page: {error}");
                 }
             });
         }
@@ -2036,7 +2069,7 @@ impl Ui {
                 self.set_update_view(UpdateView::Current);
             }
             Err(error) => {
-                log(&format!("Update check failed: {error:#}"));
+                log_warn!("Update check failed: {error:#}");
                 self.set_update_view(if manual {
                     UpdateView::Failed
                 } else {
@@ -2060,7 +2093,7 @@ impl Ui {
         if let Some(about) = &self.about {
             about.window.set_visible(false);
         }
-        log("Main window hidden to system tray");
+        log_info!("Main window hidden to system tray");
     }
 
     #[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
@@ -2069,7 +2102,7 @@ impl Ui {
         target.set_dock_visibility(true);
         self.window.set_visible(true);
         self.window.set_focus();
-        log("Main window restored from system tray");
+        log_info!("Main window restored from system tray");
     }
 
     #[cfg(target_os = "linux")]
@@ -2112,7 +2145,7 @@ impl Ui {
         })();
         match result {
             Ok(about) => self.about = Some(about),
-            Err(e) => log(&format!("Failed to open about window: {e:#}")),
+            Err(e) => log_error!("Failed to open about window: {e:#}"),
         }
     }
 
@@ -2144,12 +2177,12 @@ impl Ui {
             UserEvent::IndexChanged => self.refresh_indexed_data(),
             UserEvent::Reload(url) => {
                 if let Err(e) = self.webview.load_url(&url) {
-                    log(&format!("Failed to reload page: {e}"));
+                    log_error!("Failed to reload page: {e}");
                 }
             }
             UserEvent::MainNav(url) => {
                 if url.trim_start_matches(APP_SCHEME).starts_with("settings") {
-                    log("Clicked Settings, opening settings window");
+                    log_debug!("Clicked Settings, opening settings window");
                     self.open_settings(target);
                 } else if url.trim_start_matches(APP_SCHEME).starts_with("fullview") {
                     if self.window.fullscreen().is_some() {
@@ -2162,7 +2195,7 @@ impl Ui {
                         self.open_fullview(target, &path);
                     }
                 } else {
-                    log(&format!("Unknown main window action: {url}"));
+                    log_warn!("Unknown main window action: {url}");
                 }
             }
             UserEvent::SettingsNav(url) => self.on_settings_nav(&url),
@@ -2195,10 +2228,10 @@ impl Ui {
                         Some(fv) => {
                             let js = "JSON.stringify({fs: document.body.classList.contains('fs'), view: location.search, head: document.getElementById('viewer-head').textContent})";
                             let _ = fv.webview.evaluate_script_with_callback(js, |r| {
-                                log(&format!("[debug] fullscreen window: {r}"));
+                                log_debug!("[debug] fullscreen window: {r}");
                             });
                         }
-                        None => log("[debug] fullscreen window not open"),
+                        None => log_debug!("[debug] fullscreen window not open"),
                     },
                     3 => {
                         if let Some(fv) = &self.fullview {
@@ -2219,27 +2252,27 @@ impl Ui {
                     9 => {
                         let js = "window.__mm || 'not ready'";
                         let _ = self.webview.evaluate_script_with_callback(js, |r| {
-                            log(&format!("[debug] Mermaid parse: {r}"));
+                            log_debug!("[debug] Mermaid parse: {r}");
                         });
                     }
                     7 => {
                         let js = "JSON.stringify({svg: document.querySelectorAll('#rendered svg').length, errorSvg: [...document.querySelectorAll('#rendered svg')].filter((s) => s.textContent.includes('Syntax error')).length, mermaidLoaded: typeof mermaid !== 'undefined'})";
                         let _ = self.webview.evaluate_script_with_callback(js, |r| {
-                            log(&format!("[debug] Mermaid render: {r}"));
+                            log_debug!("[debug] Mermaid render: {r}");
                         });
                     }
                     5 => {
                         // 最近浏览 / 收藏：打开文档 → 收藏 → 切换标签 → 检查结果，最后清理测试数据
                         let js = "(() => { const f = NODE_BY_PATH.get('docs/tools/superpowers/superpowers-guide.md'); showFile(f); const recentAfterOpen = recent.length; const title = recent[0] && recent[0].title; toggleFav(f); const favCount = favs.length; const btn = $('fav').textContent; document.querySelector('#tabs .tab[data-tab=recent]').click(); const rows = document.querySelectorAll('#doclist tbody tr').length; const tab = state.tab; document.querySelector('#tabs .tab[data-tab=fav]').click(); const favRows = document.querySelectorAll('#doclist tbody tr').length; toggleFav(f); const emptyAfterDel = document.getElementById('doclist').textContent.includes('暂无收藏'); toggleFav(f); const rowsAfterAdd = document.querySelectorAll('#doclist tbody tr').length; const addedShown = document.getElementById('doclist').textContent.includes(f.name || '') && !document.getElementById('doclist').textContent.includes('暂无收藏'); toggleFav(f); recent = recent.filter((r) => r.path !== f.path); saveLists(); if (LAZY) post({ op: 'drop', path: f.path }); document.querySelector('#tabs .tab[data-tab=dir]').click(); return JSON.stringify({recentAfterOpen, title, favCount, btn, recentRows: rows, tab, favRows, emptyAfterDel, rowsAfterAdd, addedShown}); })()";
                         let _ = self.webview.evaluate_script_with_callback(js, |r| {
-                            log(&format!("[debug] recent/favorites: {r}"));
+                            log_debug!("[debug] recent/favorites: {r}");
                         });
                     }
                     4 => {
                         // 模拟拖动分隔条：按下 → 向下移动到距顶部 300px → 松开
                         let js = "(() => { const list = document.getElementById('filelist'); const sp = document.getElementById('splitter'); const top = document.getElementById('right').getBoundingClientRect().top; const before = list.offsetHeight; sp.dispatchEvent(new MouseEvent('mousedown', {bubbles: true, clientY: top + before})); document.dispatchEvent(new MouseEvent('mousemove', {clientY: top + 300})); document.dispatchEvent(new MouseEvent('mouseup', {})); const sb = document.getElementById('sidebar'); const grip = document.getElementById('sidebar-grip'); const gr = grip.getBoundingClientRect(); const sbStart = sb.getBoundingClientRect().left; grip.dispatchEvent(new MouseEvent('mousedown', {bubbles: true, clientX: gr.left + 3})); document.dispatchEvent(new MouseEvent('mousemove', {clientX: 5000})); document.dispatchEvent(new MouseEvent('mouseup', {})); const wideVar = document.documentElement.style.getPropertyValue('--side-w'); grip.dispatchEvent(new MouseEvent('mousedown', {bubbles: true, clientX: gr.left + 3})); document.dispatchEvent(new MouseEvent('mousemove', {clientX: sbStart + 50})); document.dispatchEvent(new MouseEvent('mouseup', {})); const narrowVar = document.documentElement.style.getPropertyValue('--side-w'); return JSON.stringify({before: before, after: list.offsetHeight, sidebarWideDrag: wideVar, sidebarNarrowDrag: narrowVar, half: Math.floor(window.innerWidth / 2)}); })()";
                         let _ = self.webview.evaluate_script_with_callback(js, |r| {
-                            log(&format!("[debug] splitter drag: {r}"));
+                            log_debug!("[debug] splitter drag: {r}");
                         });
                     }
                     10 => {
@@ -2251,7 +2284,7 @@ impl Ui {
                     11 => {
                         let js = "JSON.stringify({max: document.body.classList.contains('max'), sidebarHidden: getComputedStyle(document.getElementById('sidebar')).display === 'none', headerHidden: getComputedStyle(document.querySelector('header')).display === 'none', viewerShown: getComputedStyle(document.getElementById('viewer')).display !== 'none', btn: document.getElementById('max').textContent})";
                         let _ = self.webview.evaluate_script_with_callback(js, |r| {
-                            log(&format!("[debug] content maximize: {r}"));
+                            log_debug!("[debug] content maximize: {r}");
                         });
                     }
                     12 => {
@@ -2264,7 +2297,7 @@ impl Ui {
                         // 文件列表：图标模式 / 列表模式 / 隐藏与显示
                         let js = "(() => { document.getElementById('view-icon').click(); const cards = document.querySelectorAll('#filelist .card').length; const iconOn = document.getElementById('view-icon').classList.contains('on'); document.getElementById('view-list').click(); const rows = document.querySelectorAll('#filelist tbody tr').length; document.getElementById('list-toggle').click(); const hiddenDisp = getComputedStyle(document.getElementById('filelist')).display; const hiddenLabel = document.getElementById('list-toggle').textContent; document.getElementById('list-toggle').click(); const shownDisp = getComputedStyle(document.getElementById('filelist')).display; return JSON.stringify({cards, iconOn, rows, hiddenDisp, hiddenLabel, shownDisp}); })()";
                         let _ = self.webview.evaluate_script_with_callback(js, |r| {
-                            log(&format!("[debug] file list: {r}"));
+                            log_debug!("[debug] file list: {r}");
                         });
                     }
                     14 => {
@@ -2276,7 +2309,7 @@ impl Ui {
                         let _ = self.webview.evaluate_script_with_callback(
                             "String(window.__saveTest)",
                             |r| {
-                                log(&format!("[debug] save protocol: {r}"));
+                                log_debug!("[debug] save protocol: {r}");
                             },
                         );
                     }
@@ -2284,14 +2317,14 @@ impl Ui {
                         // 编辑流程：修改后切换文档弹出确认框；「放弃修改」后继续切换（测试不写入文件）
                         let js = "(() => { showFile(NODE_BY_PATH.get('docs/TVO-10949/draft/HLD.md')); state.mode = 'source'; renderViewer(); const ta = document.getElementById('editor'); const hidden0 = document.getElementById('save-btn').classList.contains('hidden'); ta.value = ta.value + ' '; ta.dispatchEvent(new Event('input')); const shown = !document.getElementById('save-btn').classList.contains('hidden'); const before = state.file; showFile(NODE_BY_PATH.get('docs/Mac/INDEX.md')); const dialog = !!document.getElementById('save-ask'); const blocked = state.file === before; document.querySelectorAll('#save-ask button')[1].click(); const discarded = state.file && state.file.path === 'docs/Mac/INDEX.md'; ta && (ta.value = ta.value); return JSON.stringify({editor: !!ta, hidden0, shown, dialog, blocked, discarded, dialogGone: !document.getElementById('save-ask')}); })()";
                         let _ = self.webview.evaluate_script_with_callback(js, |r| {
-                            log(&format!("[debug] edit flow: {r}"));
+                            log_debug!("[debug] edit flow: {r}");
                         });
                     }
                     17 => {
                         // 放弃修改后切回源码：应显示原文，而不是被放弃的草稿（测试后不写入文件）
                         let js = "(() => { const path = 'docs/TVO-10949/draft/HLD.md'; showFile(NODE_BY_PATH.get(path)); state.mode = 'source'; renderViewer(); const ta = document.getElementById('editor'); ta.value = ta.value + ' DRAFT'; ta.dispatchEvent(new Event('input')); document.getElementById('mode-render').click(); document.querySelectorAll('#save-ask button')[1].click(); document.getElementById('mode-source').click(); const back = document.getElementById('editor'); const restored = back && back.value === DATA.files[path]; return JSON.stringify({restored, mode: state.mode}); })()";
                         let _ = self.webview.evaluate_script_with_callback(js, |r| {
-                            log(&format!("[debug] discard and switch: {r}"));
+                            log_debug!("[debug] discard and switch: {r}");
                         });
                     }
                     18 => {
@@ -2303,7 +2336,7 @@ impl Ui {
                         let _ = self.webview.evaluate_script_with_callback(
                             "String(window.__opTest)",
                             |r| {
-                                log(&format!("[debug] file management: {r}"));
+                                log_debug!("[debug] file management: {r}");
                             },
                         );
                     }
@@ -2316,7 +2349,7 @@ impl Ui {
                         let _ = self.webview.evaluate_script_with_callback(
                             "String(window.__listSync)",
                             |r| {
-                                log(&format!("[debug] favorites/recent sync: {r}"));
+                                log_debug!("[debug] favorites/recent sync: {r}");
                             },
                         );
                     }
@@ -2327,7 +2360,7 @@ impl Ui {
                     23 => {
                         let js = "JSON.stringify((() => { const f = $('filelist'); return { sh: f.scrollHeight, ch: f.clientHeight, ov: getComputedStyle(f).overflowY, cards: f.querySelectorAll('.card').length, h: Math.round(f.getBoundingClientRect().height) }; })())";
                         let _ = self.webview.evaluate_script_with_callback(js, |r| {
-                            log(&format!("[debug] icon view height: {r}"));
+                            log_debug!("[debug] icon view height: {r}");
                         });
                     }
                     24 => {
@@ -2337,21 +2370,21 @@ impl Ui {
                     25 => {
                         let js = "(() => { const r = JSON.stringify({heads: [...document.querySelectorAll('#filelist thead th')].map((t) => t.textContent), first: [...document.querySelectorAll('#filelist tbody tr td:first-child')].slice(0, 4).map((t) => t.textContent)}); localStorage.setItem('doc-reader-list-sort', JSON.stringify({key: 'name', dir: 1})); return r; })()";
                         let _ = self.webview.evaluate_script_with_callback(js, |r| {
-                            log(&format!("[debug] list sort: {r}"));
+                            log_debug!("[debug] list sort: {r}");
                         });
                     }
                     26 => {
                         // 完整路径（复制按钮所用）与复制按钮是否存在
                         let js = "JSON.stringify({abs: absPath('docs/TVO-10949/draft/HLD.md'), copyBtn: !!document.querySelector('#viewer-head .copy-path'), crumbCopy: !!document.querySelector('#crumb .copy-path, #crumb .copy-btn'), toggle: document.getElementById('toggle').textContent, modes: [document.getElementById('mode-render').textContent, document.getElementById('mode-source').textContent], max: document.getElementById('max').textContent, fav: document.getElementById('fav').textContent})";
                         let _ = self.webview.evaluate_script_with_callback(js, |r| {
-                            log(&format!("[debug] copy path: {r}"));
+                            log_debug!("[debug] copy path: {r}");
                         });
                     }
                     _ => {}
                 }
                 let js = "JSON.stringify({fs: document.body.classList.contains('fs'), exitBtnShown: document.getElementById('fs-exit').classList.contains('show'), toolbarHidden: getComputedStyle(document.getElementById('viewer-bar')).display === 'none'})";
                 let _ = self.webview.evaluate_script_with_callback(js, move |r| {
-                    log(&format!("[debug step {step}] page state: {r}"));
+                    log_debug!("[debug step {step}] page state: {r}");
                 });
             }
         }
@@ -2362,13 +2395,16 @@ fn main() {
     docdesk::install_panic_log();
     // GUI 程序没有终端可以显示错误，启动失败时用原生弹窗提示
     if let Err(e) = run() {
-        log(&format!("Startup failed: {e:#}"));
+        log_error!("Startup failed: {e:#}");
         rfd::MessageDialog::new()
             .set_title(APP_TITLE)
             .set_description(docdesk::i18n::trf(
                 docdesk::i18n::system_lang(),
                 "dlg.startFail",
-                &[&format!("{e:#}")],
+                &[&docdesk::i18n::ui_error_text(
+                    docdesk::i18n::system_lang(),
+                    &e,
+                )],
             ))
             .set_level(rfd::MessageLevel::Error)
             .show();
@@ -2377,38 +2413,37 @@ fn main() {
 
 fn run() -> Result<()> {
     let startup_started = Instant::now();
-    // Set DOCDESK_STARTUP_PROFILE=1 to log timings through first page paint.
-    let startup_profile = std::env::var_os("DOCDESK_STARTUP_PROFILE").is_some();
     let cli = Cli::parse();
     // 更名前的数据（Doc Reader 目录）：首次启动新版本时复制到新的数据目录
     match config::migrate_legacy_data() {
-        Ok(true) => eprintln!("Copied settings and favorites from legacy data directory"),
+        Ok(true) => log_info!("Copied settings and favorites from legacy data directory"),
         Ok(false) => {}
-        Err(e) => eprintln!("Warning: failed to migrate legacy data directory: {e:#}"),
+        Err(e) => log_warn!("Warning: failed to migrate legacy data directory: {e:#}"),
     }
     // 设置文件默认位于用户数据目录（不随应用包变化）；--config 仍然优先
     let default_config = config::app_data_dir()?.join(config::CONFIG_FILE_NAME);
     let mut cfg = config::resolve_with(cli, Some(default_config))?;
-    log_startup_profile(startup_profile, startup_started, "config loaded");
+    apply_logging(&cfg);
+    log_startup_profile(startup_started, "config loaded");
     // 语言未设置：只在第一次启动时侦测系统语言并写入配置文件，之后直接使用保存的语言
     if cfg.lang_setting.is_none() {
         match config::persist_language(&cfg.config_path, cfg.lang) {
             Ok(()) => {
                 cfg.lang_setting = Some(cfg.lang);
-                log(&format!(
+                log_info!(
                     "First launch, set UI language from system locale: {}",
                     cfg.lang.code()
-                ));
+                );
             }
-            Err(e) => log(&format!("Warning: failed to save language setting: {e:#}")),
+            Err(e) => log_warn!("Warning: failed to save language setting: {e:#}"),
         }
     }
     if let Err(e) = docdesk::init_log(&cfg.log_dir) {
-        log(&format!("Warning: {e:#} (logging to terminal only)"));
+        log_warn!("Warning: {e:#} (logging to terminal only)");
     }
     docdesk::log_environment(&cfg);
     for r in &cfg.roots {
-        log(&format!("Root [{}]: {}", r.label, r.path.display()));
+        log_info!("Root [{}]: {}", r.label, r.path.display());
     }
 
     // 已设置根目录：页面由协议按需生成，初始指纹在后台计算；
@@ -2421,7 +2456,7 @@ fn run() -> Result<()> {
     let start_url = APP_PAGE_URL.to_string();
 
     let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
-    log_startup_profile(startup_profile, startup_started, "event loop created");
+    log_startup_profile(startup_started, "event loop created");
     let proxy = event_loop.create_proxy();
     let menu_proxy = proxy.clone();
     MenuEvent::set_event_handler(Some(std::sync::Arc::new(move |event| {
@@ -2437,10 +2472,11 @@ fn run() -> Result<()> {
 
     let window = WindowBuilder::new()
         .with_title(APP_TITLE)
+        .with_window_icon(app_window_icon())
         .with_inner_size(LogicalSize::new(1280.0, 800.0))
         .with_min_inner_size(LogicalSize::new(1000.0, 600.0))
         .build(&event_loop)?;
-    log_startup_profile(startup_profile, startup_started, "main window created");
+    log_startup_profile(startup_started, "main window created");
 
     let shared_cfg = Arc::new(Mutex::new(cfg.clone()));
     let active_reads = Arc::new(AtomicUsize::new(0));
@@ -2448,23 +2484,19 @@ fn run() -> Result<()> {
     // 收藏与最近浏览：保存在用户数据目录的 SQLite 数据库中，更新应用不会丢失
     let shared_store: SharedStore = Arc::new(Mutex::new(
         match store::default_path().and_then(|p| {
-            log(&format!("Database: {}", p.display()));
+            log_info!("Database: {}", p.display());
             Store::open(&p)
         }) {
             Ok(s) => Some(s),
             Err(e) => {
-                log(&format!(
+                log_warn!(
                     "Warning: failed to open database, favorites and recent items will not be saved: {e:#}"
-                ));
+                );
                 None
             }
         },
     ));
-    log_startup_profile(
-        startup_profile,
-        startup_started,
-        "favorites database opened",
-    );
+    log_startup_profile(startup_started, "favorites database opened");
     let base = WebViewBuilder::new()
         .with_initialization_script(inject_js(cfg.lang))
         .with_navigation_handler(intercept(proxy.clone(), UserEvent::MainNav))
@@ -2477,7 +2509,6 @@ fn run() -> Result<()> {
                 scan_status.clone(),
                 self_changes.clone(),
                 startup_started,
-                startup_profile,
             ),
         );
     let webview = if root_set {
@@ -2486,7 +2517,7 @@ fn run() -> Result<()> {
         base.with_html(placeholder_html(cfg.lang))
     }
     .build(&window)?;
-    log_startup_profile(startup_profile, startup_started, "WebView created");
+    log_startup_profile(startup_started, "WebView created");
 
     if !root_set {
         // 事件循环启动后立即打开设置窗口，让用户选择根目录
@@ -2515,13 +2546,8 @@ fn run() -> Result<()> {
         active_reads.clone(),
         scan_status.clone(),
         startup_started,
-        startup_profile,
     );
-    log_startup_profile(
-        startup_profile,
-        startup_started,
-        "initial fingerprint moved to background",
-    );
+    log_startup_profile(startup_started, "initial fingerprint moved to background");
 
     let update_cache_path = config::app_data_dir()?.join(docdesk::update::CACHE_FILE_NAME);
     let (update_tx, update_rx) = mpsc::channel::<Config>();
@@ -2560,7 +2586,7 @@ fn run() -> Result<()> {
         match event {
             Event::NewEvents(StartCause::Init) => {
                 if let Err(error) = ui.ensure_tray() {
-                    log(&format!("Failed to create system tray icon at startup: {error:#}"));
+                    log_error!("Failed to create system tray icon at startup: {error:#}");
                 }
             }
             Event::WindowEvent {
@@ -2574,7 +2600,7 @@ fn run() -> Result<()> {
                     } else {
                         match ui.ensure_tray() {
                             Ok(()) => ui.hide_to_tray(target),
-                            Err(e) => log(&format!("Failed to switch to background mode, keeping main window open: {e:#}")),
+                            Err(e) => log_error!("Failed to switch to background mode, keeping main window open: {e:#}"),
                         }
                     }
                 } else if ui.settings.as_ref().map(|s| s.window.id()) == Some(window_id) {
@@ -2628,5 +2654,19 @@ mod tests {
     fn rejects_non_numeric_interval() {
         let url = "app://save?root=%2Ftmp&intervalMinutes=abc&theme=auto&maxSizeKb=512&extensions=md&logDir=";
         assert!(settings_from_url(url).is_err());
+    }
+}
+
+#[cfg(test)]
+mod app_icon_tests {
+    use super::*;
+
+    #[test]
+    fn embedded_app_icon_decodes_to_rgba() {
+        let (rgba, width, height) = app_icon_rgba().expect("embedded icon must decode");
+        assert_eq!((width, height), (256, 256));
+        assert_eq!(rgba.len(), (width * height * 4) as usize);
+        assert!(app_tray_icon().is_ok());
+        assert!(app_window_icon().is_some());
     }
 }

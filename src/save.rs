@@ -6,7 +6,7 @@ use std::fs;
 use std::io::Write;
 use std::path::{Component, Path, PathBuf};
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use encoding_rs::{Encoding, UTF_8, UTF_16BE, UTF_16LE};
 
 use crate::config::{RootDir, ext_matches};
@@ -100,6 +100,14 @@ fn loc_err(lang: Lang, key: &str) -> anyhow::Error {
     anyhow::Error::new(LocalizedError {
         ui: i18n::tr(lang, key).to_string(),
         log: i18n::tr(Lang::En, key).to_string(),
+    })
+}
+
+/// Localized error that keeps the underlying cause visible in both the UI and the log message.
+fn loc_err_cause(lang: Lang, key: &str, cause: impl std::fmt::Display) -> anyhow::Error {
+    anyhow::Error::new(LocalizedError {
+        ui: format!("{}: {cause}", i18n::tr(lang, key)),
+        log: format!("{}: {cause}", i18n::tr(Lang::En, key)),
     })
 }
 
@@ -271,7 +279,7 @@ fn write_document_with_policy(
     let target_missing = match fs::symlink_metadata(&target) {
         Ok(_) => false,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => true,
-        Err(error) => return Err(loc_err(lang, "save.err.statSource")).context(error),
+        Err(error) => return Err(loc_err_cause(lang, "save.err.statSource", error)),
     };
     if recreate_missing && !target_missing {
         return Err(SourceFileAlreadyExists.into());
@@ -298,7 +306,8 @@ fn write_document_with_policy(
         if !target.is_file() {
             return Err(loc_errf(lang, "save.err.notAFile", &[logical]));
         }
-        let canon = fs::canonicalize(&target).map_err(|_| loc_err(lang, "save.err.resolveFile"))?;
+        let canon = fs::canonicalize(&target)
+            .map_err(|e| loc_err_cause(lang, "save.err.resolveFile", e))?;
         if !canon.starts_with(&canon_root) {
             return Err(loc_err(lang, "save.err.outsideRoot"));
         }
@@ -310,7 +319,7 @@ fn write_document_with_policy(
         let p = canon
             .as_deref()
             .ok_or_else(|| loc_err(lang, "save.err.resolveFile"))?;
-        Some(fs::read(p).map_err(|_| loc_err(lang, "save.err.readSource"))?)
+        Some(fs::read(p).map_err(|e| loc_err_cause(lang, "save.err.readSource", e))?)
     } else {
         None
     };
@@ -414,7 +423,7 @@ fn canonical_index_root(root: &Path, lang: Lang) -> Result<PathBuf> {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             return Err(SourceRootMissing.into());
         }
-        Err(_) => return Err(loc_err(lang, "save.err.resolveRoot")),
+        Err(e) => return Err(loc_err_cause(lang, "save.err.resolveRoot", e)),
     };
     if !canonical.is_dir() {
         return Err(loc_errf(
@@ -704,7 +713,7 @@ fn resolve(roots: &[RootDir], logical: &str, lang: Lang) -> Result<(RootDir, Pat
     }
     let abs = root.path.join(rel_path);
     let canon_root =
-        fs::canonicalize(&root.path).map_err(|_| loc_err(lang, "save.err.resolveRoot"))?;
+        fs::canonicalize(&root.path).map_err(|e| loc_err_cause(lang, "save.err.resolveRoot", e))?;
     // 已存在的路径必须规范化后仍在根目录内
     if let Ok(canon) = fs::canonicalize(&abs)
         && !canon.starts_with(&canon_root)
@@ -958,5 +967,20 @@ mod ops_tests {
         assert!(delete(&roots, "docs/../a", Lang::En).is_err());
         assert!(create_file(&roots, &exts, "other", "x.md", Lang::En).is_err());
         fs::remove_dir_all(base).ok();
+    }
+}
+
+#[cfg(test)]
+mod error_log_tests {
+    use super::*;
+
+    #[test]
+    fn localized_errors_keep_the_cause_in_log_and_ui() {
+        let err = loc_err_cause(Lang::En, "save.err.statSource", "Permission denied");
+        assert!(log_message(&err).ends_with("Permission denied"));
+        assert!(format!("{err:#}").contains("Permission denied"));
+        let zh = loc_err_cause(Lang::ZhCn, "save.err.statSource", "Permission denied");
+        assert!(zh.to_string().ends_with("Permission denied"));
+        assert!(!log_message(&zh).contains("无法"));
     }
 }

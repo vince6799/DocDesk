@@ -1,3 +1,4 @@
+use crate::log_warn;
 use std::collections::BTreeMap;
 use std::collections::hash_map::DefaultHasher;
 use std::fs;
@@ -301,7 +302,7 @@ impl Scanner<'_> {
         let mut entries: Vec<fs::DirEntry> = match fs::read_dir(path) {
             Ok(rd) => rd.filter_map(|e| e.ok()).collect(),
             Err(e) => {
-                crate::log(&format!("Failed to read directory {}: {e}", path.display()));
+                log_warn!("Failed to read directory {}: {e}", path.display());
                 Vec::new()
             }
         };
@@ -385,7 +386,7 @@ impl Scanner<'_> {
         let data = match fs::read(path) {
             Ok(d) => d,
             Err(e) => {
-                crate::log(&format!("Failed to read file {}: {e}", path.display()));
+                log_warn!("Failed to read file {}: {e}", path.display());
                 node.note = Some(crate::i18n::trf(
                     self.cfg.lang,
                     "note.readFail",
@@ -578,8 +579,8 @@ pub fn resolve_rel(cfg: &Config, rel: &str) -> Option<PathBuf> {
 
 /// 列出某个目录的直接子项（目录标记为 lazy，文件只带大小）
 pub fn list_children(cfg: &Config, rel: &str) -> Result<Vec<Node>> {
-    let dir = resolve_rel(cfg, rel).ok_or_else(|| anyhow!("无效的目录路径"))?;
-    ensure!(dir.is_dir(), "不是目录");
+    let dir = resolve_rel(cfg, rel).ok_or_else(|| anyhow!("Invalid directory path"))?;
+    ensure!(dir.is_dir(), "Not a directory");
     let mut entries: Vec<fs::DirEntry> = fs::read_dir(&dir)
         .with_context(|| format!("Failed to read directory: {}", dir.display()))?
         .filter_map(|e| e.ok())
@@ -660,7 +661,7 @@ pub fn shallow_tree(cfg: &Config) -> Node {
         root.children = match list_children(cfg, &root.path) {
             Ok(children) => children,
             Err(e) => {
-                crate::log(&format!("Failed to read root directory: {e:#}"));
+                log_warn!("Failed to read root directory: {e:#}");
                 Vec::new()
             }
         };
@@ -690,16 +691,16 @@ pub enum Content {
 }
 
 pub fn read_content(cfg: &Config, rel: &str) -> Result<Content> {
-    let path = resolve_rel(cfg, rel).ok_or_else(|| anyhow!("无效的文件路径"))?;
+    let path = resolve_rel(cfg, rel).ok_or_else(|| anyhow!("Invalid file path"))?;
     let name = path
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
     ensure!(
         path.is_file() && ext_matches(&cfg.extensions, &name),
-        "不是可索引的文件"
+        "Not an indexable file"
     );
-    ensure!(path != cfg.output, "不是可索引的文件");
+    ensure!(path != cfg.output, "Not an indexable file");
     let size = fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
     if size > cfg.max_size {
         return Ok(Content::Note(crate::i18n::trf(
@@ -776,6 +777,8 @@ mod lazy_tests {
             lang: Lang::En,
             close_behavior: CloseBehavior::Exit,
             check_updates: true,
+            log_level: crate::LogLevel::Info,
+            log_timing: false,
         };
         (base, cfg)
     }

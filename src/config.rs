@@ -8,7 +8,8 @@ use anyhow::{Context, Result, bail};
 use clap::{Parser, ValueEnum};
 use serde::{Deserialize, Serialize};
 
-use crate::i18n::{self, Lang};
+use crate::LogLevel;
+use crate::i18n::{self, Lang, keyed_error};
 
 pub const MIN_INTERVAL_MIN: u64 = 10;
 pub const DEFAULT_INTERVAL_MIN: u64 = 60;
@@ -117,13 +118,13 @@ where
                 .chars()
                 .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '+')
             {
-                bail!("扩展名含非法字符: {part}");
+                return Err(keyed_error("err.extChars", &[part]));
             }
             set.insert(ext);
         }
     }
     if set.is_empty() {
-        bail!("索引扩展名不能为空（例如 md,html,txt）");
+        return Err(keyed_error("err.extEmpty", &[]));
     }
     Ok(set)
 }
@@ -175,54 +176,54 @@ pub fn ext_matches(exts: &HashSet<String>, file_name: &str) -> bool {
 #[command(
     name = "docdesk-cli",
     version,
-    about = "生成可离线打开的文件资源管理器 HTML，并定时重新索引"
+    about = "Generate an offline HTML file explorer and re-index on a schedule"
 )]
 pub struct Cli {
-    /// 配置文件路径（TOML）。默认读取可执行文件同目录下的 docdesk.toml（若存在）
+    /// Config file path (TOML). Defaults to docdesk.toml next to the executable, if present
     #[arg(short, long)]
     pub config: Option<PathBuf>,
 
-    /// 索引根目录，可重复指定（最多 50 个）
+    /// Index root directory; can be repeated (up to 50)
     #[arg(short, long)]
     pub root: Vec<PathBuf>,
 
-    /// 输出 HTML 路径（默认：第一个根目录下的 docdesk.html）
+    /// Output HTML path (default: docdesk.html in the first root directory)
     #[arg(short, long)]
     pub output: Option<PathBuf>,
 
-    /// 定时检查间隔，单位分钟（最小 10，默认 60）
+    /// Check interval in minutes (minimum 10, default 60)
     #[arg(short, long)]
     pub interval: Option<u64>,
 
-    /// 主题：auto（跟随系统，默认）/ light / dark
+    /// Theme: auto (follow system, default) / light / dark
     #[arg(short, long, value_enum)]
     pub theme: Option<Theme>,
 
-    /// 单文件嵌入内容的上限，单位 KB（默认 512）
+    /// Maximum size of a file whose content is embedded, in KB (default 512)
     #[arg(long)]
     pub max_size: Option<u64>,
 
-    /// 最近浏览保留的文档数量（默认 100，范围 1–1000）
+    /// Number of recently viewed documents to keep (default 100, range 1-1000)
     #[arg(long = "recent-max", value_name = "N")]
     pub recent_max: Option<usize>,
 
-    /// 索引的文件扩展名，可重复指定（默认 md,htm,html,txt,csv,py,yaml,yml,json）
+    /// File extension to index; can be repeated (default md,htm,html,txt,csv,py,yaml,yml,json)
     #[arg(long = "ext", value_name = "EXT")]
     pub extensions: Vec<String>,
 
-    /// 额外排除的目录名（最多 100 个，可重复指定）
+    /// Extra directory name to exclude; can be repeated (up to 100)
     #[arg(long = "exclude")]
     pub exclude: Vec<String>,
 
-    /// 日志目录：路径，或 system（系统默认日志目录）。默认：应用所在目录
+    /// Log directory: a path, or "system" for the system default log directory. Default: the application directory
     #[arg(long = "log-dir", value_name = "DIR")]
     pub log_dir: Option<String>,
 
-    /// 只索引一次并退出，不进入定时循环
+    /// Index once and exit instead of running the periodic loop
     #[arg(long)]
     pub once: bool,
 
-    /// 界面语言：auto（跟随系统，默认）/ zh-CN / zh-TW / en / ja
+    /// UI language: auto (follow system, default) / zh-CN / zh-TW / en / ja
     #[arg(long = "lang", value_name = "LANG")]
     pub lang: Option<String>,
 }
@@ -272,6 +273,10 @@ struct FileConfig {
     close_behavior: Option<CloseBehavior>,
     #[serde(skip_serializing_if = "Option::is_none")]
     check_updates: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    log_level: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    log_timing: Option<bool>,
 }
 
 /// 一个索引根目录
@@ -362,6 +367,10 @@ pub struct Config {
     pub close_behavior: CloseBehavior,
     /// 自动检查 GitHub 上是否有新版本
     pub check_updates: bool,
+    /// 日志级别：只输出不高于该级别的日志
+    pub log_level: LogLevel,
+    /// 是否输出计时日志（启动阶段、页面生成、后台扫描耗时）
+    pub log_timing: bool,
 }
 
 /// 解析语言设置："auto" 或语言代码；返回 None 表示跟随系统
@@ -451,9 +460,24 @@ pub struct SettingsInput {
     pub language: String,
     /// 主窗口关闭时退出，或隐藏到系统托盘
     pub close_behavior: String,
-    /// 是否自动检查更新
+    /// 自动检查更新
     #[serde(default = "default_check_updates")]
     pub check_updates: bool,
+    /// 日志级别：error / warn / info / debug（缺省为 info）
+    #[serde(rename = "logLevel", default)]
+    pub log_level: String,
+    /// 是否输出计时日志
+    #[serde(rename = "logTiming", default)]
+    pub log_timing: bool,
+}
+
+/// 解析设置中的日志级别；留空表示 info
+fn parse_log_level_setting(value: &str) -> Result<LogLevel> {
+    let v = value.trim();
+    if v.is_empty() {
+        return Ok(LogLevel::default());
+    }
+    LogLevel::parse(v).ok_or_else(|| keyed_error("err.logLevel", &[v]))
 }
 
 fn default_check_updates() -> bool {
@@ -606,6 +630,11 @@ pub fn resolve_with(cli: Cli, default_config: Option<PathBuf>) -> Result<Config>
     let lang = lang_setting.unwrap_or_else(i18n::system_lang);
     let close_behavior = file.close_behavior.unwrap_or_default();
     let check_updates = file.check_updates.unwrap_or(true);
+    let log_level = match file.log_level.as_deref() {
+        Some(v) => parse_log_level_setting(v)?,
+        None => LogLevel::default(),
+    };
+    let log_timing = file.log_timing.unwrap_or(false);
 
     // 索引根目录：命令行 --root 优先于配置文件；未设置时为空，UI 模式下启动后由用户选择；命令行模式下必须设置
     let raw_roots: Vec<PathBuf> = if !cli.root.is_empty() {
@@ -673,6 +702,8 @@ pub fn resolve_with(cli: Cli, default_config: Option<PathBuf>) -> Result<Config>
         lang,
         close_behavior,
         check_updates,
+        log_level,
+        log_timing,
         roots,
         output,
         interval: Duration::from_secs(interval_min * 60),
@@ -738,6 +769,8 @@ impl Config {
         let lang = lang_setting.unwrap_or_else(i18n::system_lang);
         let close_behavior = CloseBehavior::parse(&input.close_behavior, lang)?;
         let check_updates = input.check_updates;
+        let log_level = parse_log_level_setting(&input.log_level)?;
+        let log_timing = input.log_timing;
         if raw.is_empty() {
             bail!("{}", i18n::tr(lang, "err.noRoot"));
         }
@@ -771,6 +804,8 @@ impl Config {
             lang,
             close_behavior,
             check_updates,
+            log_level,
+            log_timing,
             roots,
             output,
             interval: Duration::from_secs(input.interval_minutes * 60),
@@ -822,6 +857,8 @@ impl Config {
             language: Some(self.lang.code().to_string()),
             close_behavior: Some(self.close_behavior),
             check_updates: Some(self.check_updates),
+            log_level: Some(self.log_level.code().to_string()),
+            log_timing: Some(self.log_timing),
         };
         let text = toml::to_string_pretty(&file).context("Failed to serialize config")?;
         if let Some(parent) = self.config_path.parent() {
@@ -867,6 +904,8 @@ mod tests {
             lang: Lang::En,
             close_behavior: CloseBehavior::Exit,
             check_updates: true,
+            log_level: LogLevel::Info,
+            log_timing: false,
             output: dir.join(OUTPUT_FILE_NAME),
             interval: Duration::from_secs(60 * 60),
             theme: Theme::Auto,
@@ -893,6 +932,8 @@ mod tests {
             language: "auto".into(),
             close_behavior: "exit".into(),
             check_updates: true,
+            log_level: "info".into(),
+            log_timing: false,
         }
     }
 
@@ -1068,6 +1109,39 @@ mod tests {
         assert!(text.starts_with("language = \"en\"\n"));
         assert!(text.contains("languages_note = 1"));
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn log_settings_roundtrip_and_validation() {
+        let root = unique_dir("log-settings");
+        fs::create_dir_all(&root).unwrap();
+        let mut cfg = base(&root);
+        cfg.config_path = root.join("docdesk-test.toml");
+
+        let mut input = input(root.to_str().unwrap(), 30, "auto", 256);
+        input.log_level = "debug".into();
+        input.log_timing = true;
+        let new = cfg.with_settings(&input).unwrap();
+        assert_eq!(new.log_level, LogLevel::Debug);
+        assert!(new.log_timing);
+        new.save().unwrap();
+
+        let text = fs::read_to_string(&new.config_path).unwrap();
+        assert!(text.contains("log-level = \"debug\""), "{text}");
+        assert!(text.contains("log-timing = true"), "{text}");
+        let file: FileConfig = toml::from_str(&text).unwrap();
+        assert_eq!(file.log_level.as_deref(), Some("debug"));
+        assert_eq!(file.log_timing, Some(true));
+
+        // 留空表示 info；非法值被拒绝
+        input.log_level = String::new();
+        input.log_timing = false;
+        let defaulted = cfg.with_settings(&input).unwrap();
+        assert_eq!(defaulted.log_level, LogLevel::Info);
+        assert!(!defaulted.log_timing);
+        input.log_level = "verbose".into();
+        assert!(cfg.with_settings(&input).is_err());
+        fs::remove_dir_all(&root).ok();
     }
 
     #[test]

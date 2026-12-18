@@ -7,8 +7,8 @@
 # 应用包放在哪里，配置文件 docdesk.toml 和默认根目录就以哪里为准（见 config.rs 的 exe_dir）。
 set -euo pipefail
 
-BIN="${1:?用法: make-app.sh <DocDesk 可执行文件> <输出目录> [版本号]}"
-OUT="${2:?用法: make-app.sh <DocDesk 可执行文件> <输出目录> [版本号]}"
+BIN="${1:?usage: make-app.sh <DocDesk executable> <output dir> [version]}"
+OUT="${2:?usage: make-app.sh <DocDesk executable> <output dir> [version]}"
 VER="${3:-0.1.10}"
 APP="$OUT/DocDesk.app"
 
@@ -18,9 +18,11 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/docdesk"
 chmod +x "$APP/Contents/MacOS/docdesk"
-if [ -f "$SCRIPT_DIR/DocDesk.icns" ]; then
-  cp "$SCRIPT_DIR/DocDesk.icns" "$APP/Contents/Resources/DocDesk.icns"
+if [ ! -f "$SCRIPT_DIR/DocDesk.icns" ]; then
+  echo "error: missing application icon: $SCRIPT_DIR/DocDesk.icns" >&2
+  exit 1
 fi
+cp "$SCRIPT_DIR/DocDesk.icns" "$APP/Contents/Resources/DocDesk.icns"
 
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -42,6 +44,6 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 PLIST
 
 # 临时（ad-hoc）签名：未签名的 arm64 程序无法在 macOS 上运行
-codesign --force --deep --sign - "$APP" >/dev/null 2>&1 || echo "警告: 代码签名失败，应用可能无法启动" >&2
+codesign --force --deep --sign - "$APP" >/dev/null 2>&1 || echo "warning: code signing failed; the app may not start" >&2
 
-echo "已生成: $APP"
+echo "Created: $APP"
