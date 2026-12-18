@@ -200,3 +200,25 @@ fn bhv_logging_007_lines_below_configured_level_are_not_emitted() {
     assert!(lines[0].contains("shown"), "{}", lines[0]);
     assert!(!lines.iter().any(|l| l.contains("hidden")), "{lines:?}");
 }
+
+/// 二进制入口（UI）的源码，用于接线检查。
+const UI_SOURCE: &str = include_str!("../bin/docdesk-ui.rs");
+
+// BHV-logging-005（接线）：UI 的扫描线程通过 spawn_flow 开始新的流程。
+// 删除该调用或改回普通线程，本测试失败。
+#[test]
+fn bhv_logging_005_ui_scan_thread_is_wired_to_scan_flow() {
+    assert!(
+        UI_SOURCE.contains("spawn_flow(docdesk::trace::FLOW_SCAN"),
+        "UI scan thread does not start the scan flow"
+    );
+}
+
+// BHV-logging-005（接线）：配置变更处理开始自己的流程（spec 流程入口「配置变更」）。
+#[test]
+fn bhv_logging_005_ui_config_change_starts_its_own_flow() {
+    assert!(
+        UI_SOURCE.contains("flow(docdesk::trace::FLOW_CONFIG_CHANGE)"),
+        "config change handling does not start a flow"
+    );
+}
