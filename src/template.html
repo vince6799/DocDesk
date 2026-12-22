@@ -257,77 +257,6 @@ body.max #list-toggle{display:none}
 
 <script>
 /*__KEYBOARD_SHORTCUTS__*/
-function handleEditorClipboardShortcut(event, platform, editor, clipboard, onInput) {
-  function replaceSelection(text) {
-    if (!editor || typeof editor.setRangeText !== "function") return false;
-    const start = Math.min(editor.selectionStart, editor.selectionEnd);
-    const end = Math.max(editor.selectionStart, editor.selectionEnd);
-    editor.setRangeText(text, start, end, "end");
-    if (typeof onInput === "function") onInput();
-    return true;
-  }
-
-  const action = DocDeskKeyboardShortcuts.actionFor(event, platform);
-  if (action === "copy") {
-    if (!editor || typeof editor.selectionStart !== "number" || typeof editor.selectionEnd !== "number") return false;
-    const start = Math.min(editor.selectionStart, editor.selectionEnd);
-    const end = Math.max(editor.selectionStart, editor.selectionEnd);
-    const text = editor.value.slice(start, end);
-    if (!text || !clipboard || typeof clipboard.writeText !== "function") return false;
-    event.preventDefault();
-    try {
-      const pending = clipboard.writeText(text);
-      if (pending && typeof pending.catch === "function") pending.catch(() => {});
-    } catch {
-      // The clipboard writer may provide its own fallback.
-    }
-    return true;
-  }
-
-  if (action === "paste") {
-    if (!clipboard) return false;
-    if (typeof clipboard.fallbackPaste === "function") {
-      let pasted = false;
-      try {
-        pasted = clipboard.fallbackPaste();
-      } catch {
-        // Continue to the asynchronous clipboard API when native paste is unavailable.
-      }
-      if (pasted) {
-        event.preventDefault();
-        return true;
-      }
-    }
-    if (typeof clipboard.readText !== "function") return false;
-
-    let pending;
-    try {
-      pending = clipboard.readText();
-    } catch {
-      return false;
-    }
-    if (pending == null) return false;
-    event.preventDefault();
-    Promise.resolve(pending).then((text) => {
-      if (typeof text === "string") replaceSelection(text);
-    }).catch(() => {
-      if (typeof clipboard.fallbackPaste === "function") clipboard.fallbackPaste();
-    });
-    return true;
-  }
-
-  return false;
-}
-
-document.addEventListener("keydown", (event) => {
-  const editor = event.target;
-  if (!editor || editor.id !== "editor") return;
-  handleEditorClipboardShortcut(event, navigator.platform || navigator.userAgent, editor, {
-    writeText: copyText,
-    readText: () => navigator.clipboard && navigator.clipboard.readText ? navigator.clipboard.readText() : null,
-    fallbackPaste: () => document.execCommand("paste"),
-  }, () => editor.dispatchEvent(new Event("input", { bubbles: true })));
-});
 const DATA = /*__DATA__*/null;
 const APP_TITLE = DATA.version ? `DocDesk v${DATA.version}` : "DocDesk";
 document.title = APP_TITLE;
@@ -748,6 +677,79 @@ async function copyText(text) {
   ta.remove();
   return ok;
 }
+
+function handleEditorClipboardShortcut(event, platform, editor, clipboard, onInput) {
+  function replaceSelection(text) {
+    if (!editor || typeof editor.setRangeText !== "function") return false;
+    const start = Math.min(editor.selectionStart, editor.selectionEnd);
+    const end = Math.max(editor.selectionStart, editor.selectionEnd);
+    editor.setRangeText(text, start, end, "end");
+    if (typeof onInput === "function") onInput();
+    return true;
+  }
+
+  const action = DocDeskKeyboardShortcuts.actionFor(event, platform);
+  if (action === "copy") {
+    if (!editor || typeof editor.selectionStart !== "number" || typeof editor.selectionEnd !== "number") return false;
+    const start = Math.min(editor.selectionStart, editor.selectionEnd);
+    const end = Math.max(editor.selectionStart, editor.selectionEnd);
+    const text = editor.value.slice(start, end);
+    if (!text || !clipboard || typeof clipboard.writeText !== "function") return false;
+    event.preventDefault();
+    try {
+      const pending = clipboard.writeText(text);
+      if (pending && typeof pending.catch === "function") pending.catch(() => {});
+    } catch {
+      // The clipboard writer may provide its own fallback.
+    }
+    return true;
+  }
+
+  if (action === "paste") {
+    if (!clipboard) return false;
+    if (typeof clipboard.fallbackPaste === "function") {
+      let pasted = false;
+      try {
+        pasted = clipboard.fallbackPaste();
+      } catch {
+        // Continue to the asynchronous clipboard API when native paste is unavailable.
+      }
+      if (pasted) {
+        event.preventDefault();
+        return true;
+      }
+    }
+    if (typeof clipboard.readText !== "function") return false;
+
+    let pending;
+    try {
+      pending = clipboard.readText();
+    } catch {
+      return false;
+    }
+    if (pending == null) return false;
+    event.preventDefault();
+    Promise.resolve(pending).then((text) => {
+      if (typeof text === "string") replaceSelection(text);
+    }).catch(() => {
+      if (typeof clipboard.fallbackPaste === "function") clipboard.fallbackPaste();
+    });
+    return true;
+  }
+
+  return false;
+}
+
+document.addEventListener("keydown", (event) => {
+  const editor = event.target;
+  if (!editor || editor.id !== "editor") return;
+  handleEditorClipboardShortcut(event, navigator.platform || navigator.userAgent, editor, {
+    writeText: copyText,
+    readText: () => navigator.clipboard && navigator.clipboard.readText ? navigator.clipboard.readText() : null,
+    fallbackPaste: () => document.execCommand("paste"),
+  }, () => editor.dispatchEvent(new Event("input", { bubbles: true })));
+});
+
 function attachCodeCopyButtons(root) {
   root.querySelectorAll("pre.code, pre.mermaid").forEach((pre) => {
     if (pre.parentElement && pre.parentElement.classList.contains("code-block")) return;
