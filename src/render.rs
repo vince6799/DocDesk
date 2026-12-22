@@ -8,17 +8,14 @@ use crate::scan::{Snapshot, ensure_output_dir};
 
 const TEMPLATE: &str = include_str!("template.html");
 const KEYBOARD_SHORTCUTS_JS: &str = include_str!("keyboard_shortcuts.js");
-const EDITOR_SHORTCUTS_JS: &str = include_str!("editor_shortcuts.js");
 /// Mermaid 流程图库（MIT 许可，见 assets/mermaid.LICENSE）
 const MERMAID_JS: &str = include_str!("../assets/mermaid.min.js");
 const MERMAID_PLACEHOLDER: &str = "<!--__MERMAID__-->";
 const DATA_PLACEHOLDER: &str = "/*__DATA__*/null";
 const KEYBOARD_SHORTCUTS_PLACEHOLDER: &str = "/*__KEYBOARD_SHORTCUTS__*/";
-const EDITOR_SHORTCUTS_PLACEHOLDER: &str = "/*__EDITOR_SHORTCUTS__*/";
 
 fn embed_keyboard_shortcuts(html: &str) -> String {
-    let html = html.replacen(KEYBOARD_SHORTCUTS_PLACEHOLDER, KEYBOARD_SHORTCUTS_JS, 1);
-    html.replacen(EDITOR_SHORTCUTS_PLACEHOLDER, EDITOR_SHORTCUTS_JS, 1)
+    html.replacen(KEYBOARD_SHORTCUTS_PLACEHOLDER, KEYBOARD_SHORTCUTS_JS, 1)
 }
 
 /// 把 JSON 安全地嵌入 <script>：防止 </script>、<!-- 以及行分隔符破坏解析
@@ -195,8 +192,6 @@ mod tests {
     fn keyboard_shortcut_runtime_is_embedded_in_rendered_html() {
         let html = embed_keyboard_shortcuts(TEMPLATE);
         assert!(!html.contains(KEYBOARD_SHORTCUTS_PLACEHOLDER));
-        assert!(!html.contains(EDITOR_SHORTCUTS_PLACEHOLDER));
         assert!(html.contains("DocDeskKeyboardShortcuts"));
-        assert!(html.contains("DocDeskEditorShortcuts"));
     }
 }

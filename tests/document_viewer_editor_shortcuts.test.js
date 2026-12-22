@@ -2,10 +2,21 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
+const vm = require("node:vm");
 require("../src/keyboard_shortcuts.js");
-const editorShortcuts = require("../src/editor_shortcuts.js");
+const shortcuts = require("../src/keyboard_shortcuts.js");
 const template = fs.readFileSync(path.join(__dirname, "../src/template.html"), "utf8");
 const editorKeydown = template.match(/ta\.onkeydown = \(e\) => \{([\s\S]*?)\n    \};/)?.[1] || "";
+
+function loadEditorClipboardHandler() {
+  const source = template.match(/^function handleEditorClipboardShortcut\([\s\S]*?^\}/m)?.[0];
+  assert.ok(source, "editor clipboard handler should exist in the rendered template");
+  const context = { DocDeskKeyboardShortcuts: shortcuts };
+  vm.runInNewContext(source, context);
+  return context.handleEditorClipboardShortcut;
+}
+
+const handleEditorClipboardShortcut = loadEditorClipboardHandler();
 
 function keyEvent(key, modifiers = {}) {
   return {
@@ -24,7 +35,7 @@ test("BHV-document-viewer-003: routes the editor copy shortcut to the system cli
   const editor = { value: "before selected after", selectionStart: 7, selectionEnd: 15 };
   let copiedText = "";
 
-  const handled = editorShortcuts.handleEditorClipboardShortcut(event, "Linux", editor, {
+  const handled = handleEditorClipboardShortcut(event, "Linux", editor, {
     writeText(text) { copiedText = text; },
   });
 
@@ -34,8 +45,10 @@ test("BHV-document-viewer-003: routes the editor copy shortcut to the system cli
 });
 
 test("BHV-document-viewer-003: wires editor copy shortcuts through the clipboard writer", () => {
-  assert.match(editorKeydown, /DocDeskEditorShortcuts\.handleEditorClipboardShortcut/);
-  assert.match(editorKeydown, /writeText:\s*copyText/);
+  assert.match(editorKeydown, /selectAllEditor/);
+  assert.match(template, /document\.addEventListener\("keydown"/);
+  assert.match(template, /handleEditorClipboardShortcut\(event,/);
+  assert.match(template, /writeText:\s*copyText/);
 });
 
 test("BHV-document-viewer-004: routes the editor paste shortcut through clipboard read", async () => {
@@ -51,7 +64,7 @@ test("BHV-document-viewer-004: routes the editor paste shortcut through clipboar
   };
   let inputUpdated = false;
 
-  const handled = editorShortcuts.handleEditorClipboardShortcut(event, "MacIntel", editor, {
+  const handled = handleEditorClipboardShortcut(event, "MacIntel", editor, {
     readText() { return Promise.resolve("pasted"); },
   }, () => { inputUpdated = true; });
 
@@ -67,7 +80,7 @@ test("BHV-document-viewer-004: tries native paste before asynchronous clipboard 
   const editor = { value: "before after", selectionStart: 7, selectionEnd: 7 };
   const calls = [];
 
-  const handled = editorShortcuts.handleEditorClipboardShortcut(event, "Linux", editor, {
+  const handled = handleEditorClipboardShortcut(event, "Linux", editor, {
     fallbackPaste() { calls.push("native"); return true; },
     readText() { calls.push("clipboard"); return Promise.resolve("unused"); },
   });
