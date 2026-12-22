@@ -1848,7 +1848,12 @@ function renderViewer() {
       DocDeskKeyboardShortcuts.pasteIntoEditor(e, ta, () => ta.dispatchEvent(new Event("input", { bubbles: true })));
     };
     ta.onkeydown = (e) => {
-      if (DocDeskKeyboardShortcuts.selectAllEditor(e, navigator.platform || navigator.userAgent, ta)) return;
+      const platform = navigator.platform || navigator.userAgent;
+      if (DocDeskKeyboardShortcuts.handleEditorShortcut(e, platform, ta, {
+        writeText: copyText,
+        readText: () => navigator.clipboard && navigator.clipboard.readText ? navigator.clipboard.readText() : null,
+        fallbackPaste: () => document.execCommand("paste"),
+      }, () => ta.dispatchEvent(new Event("input", { bubbles: true })))) return;
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") { e.preventDefault(); saveFile(); }
     };
     body.appendChild(ta);
