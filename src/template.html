@@ -257,6 +257,7 @@ body.max #list-toggle{display:none}
 
 <script>
 /*__KEYBOARD_SHORTCUTS__*/
+/*__EDITOR_SHORTCUTS__*/
 const DATA = /*__DATA__*/null;
 const APP_TITLE = DATA.version ? `DocDesk v${DATA.version}` : "DocDesk";
 document.title = APP_TITLE;
@@ -1848,8 +1849,9 @@ function renderViewer() {
       DocDeskKeyboardShortcuts.pasteIntoEditor(e, ta, () => ta.dispatchEvent(new Event("input", { bubbles: true })));
     };
     ta.onkeydown = (e) => {
+      if (DocDeskKeyboardShortcuts.selectAllEditor(e, navigator.platform || navigator.userAgent, ta)) return;
       const platform = navigator.platform || navigator.userAgent;
-      if (DocDeskKeyboardShortcuts.handleEditorShortcut(e, platform, ta, {
+      if (DocDeskEditorShortcuts.handleEditorClipboardShortcut(e, platform, ta, {
         writeText: copyText,
         readText: () => navigator.clipboard && navigator.clipboard.readText ? navigator.clipboard.readText() : null,
         fallbackPaste: () => document.execCommand("paste"),
