@@ -31,14 +31,14 @@ Not in scope：
 
 #### BHV-document-viewer-001: 复制渲染预览中鼠标选中的文本
 
-- Status: planned
+- Status: active
 - Given: 右侧显示 Markdown 或 HTML/交互页渲染预览，且用户用鼠标选中其中一段文本
 - When: 用户按下平台标准的复制快捷键
 - Then: 系统剪贴板包含所选文本，预览文档内容保持不变
 
 #### BHV-document-viewer-002: 全选当前渲染预览文档
 
-- Status: planned
+- Status: active
 - Given: 右侧显示 Markdown 或 HTML/交互页渲染预览
 - When: 用户按下平台标准的全选快捷键
 - Then: 当前预览文档的可选择内容被选中，应用工具栏和其他界面内容不被选中
@@ -49,21 +49,21 @@ Not in scope：
 
 #### BHV-document-viewer-003: 复制编辑器中鼠标选中的源码文本
 
-- Status: planned
+- Status: active
 - Given: 可编辑源码框中有一段由鼠标选中的文本
 - When: 用户按下平台标准的复制快捷键
 - Then: 系统剪贴板包含所选文本，编辑器文本保持不变
 
 #### BHV-document-viewer-004: 在编辑器插入或替换剪贴板文本
 
-- Status: planned
+- Status: active
 - Given: 可编辑源码框中有插入点或选中文本，且系统剪贴板包含文本
 - When: 用户按下平台标准的粘贴快捷键
 - Then: 剪贴板文本插入到插入点，或替换选中的文本；编辑器显示未保存状态
 
 #### BHV-document-viewer-005: 全选编辑器中的源码文本
 
-- Status: planned
+- Status: active
 - Given: 可编辑源码框中有源码文本
 - When: 用户按下平台标准的全选快捷键
 - Then: 编辑器中的全部源码文本被选中

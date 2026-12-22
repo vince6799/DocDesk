@@ -53,12 +53,19 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
       - name: Install Linux system deps
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev \
             libayatana-appindicator3-dev librsvg2-dev
+
+      - name: Test document viewer shortcuts
+        run: node --test tests/document_viewer_shortcuts.test.js
 
       - name: Build & Run Tests
         run: cargo test --locked
