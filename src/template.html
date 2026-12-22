@@ -256,6 +256,7 @@ body.max #list-toggle{display:none}
 </div>
 
 <script>
+/*__KEYBOARD_SHORTCUTS__*/
 const DATA = /*__DATA__*/null;
 const APP_TITLE = DATA.version ? `DocDesk v${DATA.version}` : "DocDesk";
 document.title = APP_TITLE;
@@ -1798,6 +1799,11 @@ function renderViewer() {
       d.id = "rendered";
       HEADING_IDS = new Map();
       d.innerHTML = sanitizeMarkdownHtml(renderMarkdown(text));
+      d.addEventListener("copy", (e) => {
+        if (e.target && e.target.closest && e.target.closest("input,textarea,select,[contenteditable='true']")) return;
+        const selection = window.getSelection();
+        DocDeskKeyboardShortcuts.copySelection(e, selection ? selection.toString() : "");
+      });
       body.appendChild(d);
       attachCodeCopyButtons(d);
       renderMermaid(d);
@@ -1808,10 +1814,8 @@ function renderViewer() {
       let doc = text;
       if (/<head[^>]*>/i.test(doc)) doc = doc.replace(/<head[^>]*>/i, (m) => m + baseTag);
       else doc = baseTag + doc;
-      // 沙箱页面内的按键与鼠标位置无法冒泡到外层页面：注入一小段脚本，通过 postMessage 转发给外层
-      const relay = `<script>(function(){function post(m){try{parent.postMessage(Object.assign({__docReader:true},m),"*")}catch(e){}}` +
-        `document.addEventListener("keydown",function(e){if(e.key==="Escape")post({type:"esc"})});` +
-        `document.addEventListener("mousemove",function(e){post({type:"move",y:e.clientY})});})();<\/script>`;
+      // 沙箱页面内的键盘与鼠标事件无法冒泡到外层：在 iframe 内处理选择/复制，并转发全屏事件
+      const relay = `<script>${DocDeskKeyboardShortcuts.htmlPreviewRelay()}<\/script>`;
       doc += relay;
       const fr = document.createElement("iframe");
       fr.id = "preview";
@@ -1839,7 +1843,12 @@ function renderViewer() {
       lineEnding: same ? edit.lineEnding : (lineEndingInfo(f) || { name: "LF" }),
     };
     ta.oninput = () => { edit.text = ta.value; edit.dirty = true; renderSaveBar(); renderContentStatus(f, ta.value); };
+    ta.oncopy = (e) => { DocDeskKeyboardShortcuts.copyEditorSelection(e, ta); };
+    ta.onpaste = (e) => {
+      DocDeskKeyboardShortcuts.pasteIntoEditor(e, ta, () => ta.dispatchEvent(new Event("input", { bubbles: true })));
+    };
     ta.onkeydown = (e) => {
+      if (DocDeskKeyboardShortcuts.selectAllEditor(e, navigator.platform || navigator.userAgent, ta)) return;
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") { e.preventDefault(); saveFile(); }
     };
     body.appendChild(ta);
@@ -2263,6 +2272,13 @@ $("mode-source").onclick = () => { state.mode = "source"; renderViewer(); };
 document.addEventListener("keydown", (e) => {
   const modal = document.querySelector(".modal-ov");
   if (modal) { if (e.key === "Escape") modal.remove(); return; }   // 对话框打开时只处理 Esc
+  const platform = navigator.platform || navigator.userAgent;
+  if (DocDeskKeyboardShortcuts.actionFor(e, platform) === "selectAll") {
+    const rendered = document.getElementById("rendered");
+    const target = e.target;
+    const editing = target && (target.isContentEditable || (target.closest && target.closest("input,textarea,select,[contenteditable='true']")));
+    if (rendered && !editing && DocDeskKeyboardShortcuts.selectAllPreview(e, platform, rendered, document)) return;
+  }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "b") {
     e.preventDefault();
     setCollapsed(!sidebar.classList.contains("collapsed"));
