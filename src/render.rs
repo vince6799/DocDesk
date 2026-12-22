@@ -7,10 +7,16 @@ use crate::config::{Config, Theme};
 use crate::scan::{Snapshot, ensure_output_dir};
 
 const TEMPLATE: &str = include_str!("template.html");
+const KEYBOARD_SHORTCUTS_JS: &str = include_str!("keyboard_shortcuts.js");
 /// Mermaid 流程图库（MIT 许可，见 assets/mermaid.LICENSE）
 const MERMAID_JS: &str = include_str!("../assets/mermaid.min.js");
 const MERMAID_PLACEHOLDER: &str = "<!--__MERMAID__-->";
 const DATA_PLACEHOLDER: &str = "/*__DATA__*/null";
+const KEYBOARD_SHORTCUTS_PLACEHOLDER: &str = "/*__KEYBOARD_SHORTCUTS__*/";
+
+fn embed_keyboard_shortcuts(html: &str) -> String {
+    html.replacen(KEYBOARD_SHORTCUTS_PLACEHOLDER, KEYBOARD_SHORTCUTS_JS, 1)
+}
 
 /// 把 JSON 安全地嵌入 <script>：防止 </script>、<!-- 以及行分隔符破坏解析
 fn to_script_json(value: &serde_json::Value) -> Result<String> {
@@ -83,6 +89,7 @@ pub fn write_html(cfg: &Config, snap: &Snapshot, generated: &str) -> Result<()> 
         false,
     )?;
     let mut html = TEMPLATE.replacen(DATA_PLACEHOLDER, &json, 1);
+    html = embed_keyboard_shortcuts(&html);
     // 只有文档里真的有 mermaid 代码块时才嵌入 Mermaid，避免其他页面变大
     let needs_mermaid = snap.files.values().any(|text| {
         text.lines()
@@ -118,6 +125,7 @@ pub fn app_html(cfg: &Config, generated: &str) -> Result<String> {
         true,
     )?;
     let html = TEMPLATE.replacen(DATA_PLACEHOLDER, &json, 1);
+    let html = embed_keyboard_shortcuts(&html);
     Ok(html.replacen(
         MERMAID_PLACEHOLDER,
         "<script src=\"doc-reader://localhost/mermaid.js\"></script>",
@@ -178,5 +186,12 @@ mod tests {
     fn theme_names_match_settings_values() {
         assert_eq!(theme_str(Theme::Dark), "dark");
         assert_eq!(theme_str(Theme::Light), "light");
+    }
+
+    #[test]
+    fn keyboard_shortcut_runtime_is_embedded_in_rendered_html() {
+        let html = embed_keyboard_shortcuts(TEMPLATE);
+        assert!(!html.contains(KEYBOARD_SHORTCUTS_PLACEHOLDER));
+        assert!(html.contains("DocDeskKeyboardShortcuts"));
     }
 }
