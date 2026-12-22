@@ -44,18 +44,23 @@
     return copySelection(event, editor.value.slice(start, end));
   }
 
+  function replaceEditorSelection(editor, text, onInput) {
+    if (!editor || typeof editor.setRangeText !== "function") return false;
+    const start = Math.min(editor.selectionStart, editor.selectionEnd);
+    const end = Math.max(editor.selectionStart, editor.selectionEnd);
+    editor.setRangeText(text, start, end, "end");
+    if (typeof onInput === "function") onInput();
+    return true;
+  }
+
   function pasteIntoEditor(event, editor, onInput) {
     const clipboard = event.clipboardData;
     if (!editor || !clipboard || typeof clipboard.getData !== "function") return false;
     if (clipboard.types && !Array.from(clipboard.types).some((type) => type.toLowerCase() === "text/plain")) return false;
     const text = clipboard.getData("text/plain");
     if (text == null) return false;
-    const start = Math.min(editor.selectionStart, editor.selectionEnd);
-    const end = Math.max(editor.selectionStart, editor.selectionEnd);
     event.preventDefault();
-    editor.setRangeText(text, start, end, "end");
-    if (typeof onInput === "function") onInput();
-    return true;
+    return replaceEditorSelection(editor, text, onInput);
   }
 
   function selectAllEditor(event, platform, editor) {
@@ -63,6 +68,61 @@
     event.preventDefault();
     editor.select();
     return true;
+  }
+
+  function handleEditorShortcut(event, platform, editor, clipboard, onInput) {
+    const action = actionFor(event, platform);
+    if (action === "selectAll") return selectAllEditor(event, platform, editor);
+
+    if (action === "copy") {
+      if (!editor || typeof editor.selectionStart !== "number" || typeof editor.selectionEnd !== "number") return false;
+      const start = Math.min(editor.selectionStart, editor.selectionEnd);
+      const end = Math.max(editor.selectionStart, editor.selectionEnd);
+      const text = editor.value.slice(start, end);
+      if (!text || !clipboard || typeof clipboard.writeText !== "function") return false;
+      event.preventDefault();
+      try {
+        const pending = clipboard.writeText(text);
+        if (pending && typeof pending.catch === "function") pending.catch(() => {});
+      } catch {
+        // The caller's clipboard writer may have its own fallback.
+      }
+      return true;
+    }
+
+    if (action === "paste") {
+      if (!clipboard) return false;
+      if (typeof clipboard.fallbackPaste === "function") {
+        let pasted = false;
+        try {
+          pasted = clipboard.fallbackPaste();
+        } catch {
+          // Continue to the asynchronous clipboard API when native paste is unavailable.
+        }
+        if (pasted) {
+          event.preventDefault();
+          return true;
+        }
+      }
+      if (typeof clipboard.readText !== "function") return false;
+
+      let pending;
+      try {
+        pending = clipboard.readText();
+      } catch {
+        return false;
+      }
+      if (pending == null) return false;
+      event.preventDefault();
+      Promise.resolve(pending).then((text) => {
+        if (typeof text === "string") replaceEditorSelection(editor, text, onInput);
+      }).catch(() => {
+        if (typeof clipboard.fallbackPaste === "function") clipboard.fallbackPaste();
+      });
+      return true;
+    }
+
+    return false;
   }
 
   function htmlPreviewRelay() {
@@ -84,5 +144,5 @@
     })();`;
   }
 
-  return { actionFor, copySelection, selectAllPreview, copyEditorSelection, pasteIntoEditor, selectAllEditor, htmlPreviewRelay };
+  return { actionFor, copySelection, selectAllPreview, copyEditorSelection, pasteIntoEditor, selectAllEditor, handleEditorShortcut, htmlPreviewRelay };
 });
