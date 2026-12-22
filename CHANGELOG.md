@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.15](https://github.com/vince6799/DocDesk/compare/v0.1.14...v0.1.15) (2026-12-22)
+
+
+### ✨ 新功能 / Features
+
+* support content selection shortcuts ([#41](https://github.com/vince6799/DocDesk/issues/41)) ([1a7bc82](https://github.com/vince6799/DocDesk/commit/1a7bc82f189b4cfca4e3386b4c878d53646ee055))
+
 ## [0.1.14](https://github.com/vince6799/DocDesk/compare/v0.1.13...v0.1.14) (2026-12-18)
 
 
