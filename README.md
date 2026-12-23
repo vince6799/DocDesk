@@ -50,7 +50,7 @@ Build outputs:
 To package the macOS app:
 
 ```bash
-packaging/macos/make-app.sh target/release/docdesk dist 0.1.15 # x-release-please-version
+packaging/macos/make-app.sh target/release/docdesk dist 0.1.16 # x-release-please-version
 # Output: dist/DocDesk.app
 ```
 
