@@ -34,5 +34,13 @@ fn bhv_document_viewer_009_plain_text_files_are_written_back() {
         fs::read_to_string(roots[0].path.join("notes.txt")).unwrap(),
         "new text"
     );
+
+    fs::write(roots[0].path.join("main.rs"), "fn main() {}").unwrap();
+    let rs_exts: HashSet<String> = normalize_extensions(["rs"]).unwrap();
+    write_document(&roots, &rs_exts, "docs/main.rs", "fn main() { }").unwrap();
+    assert_eq!(
+        fs::read_to_string(roots[0].path.join("main.rs")).unwrap(),
+        "fn main() { }"
+    );
     fs::remove_dir_all(base).ok();
 }
