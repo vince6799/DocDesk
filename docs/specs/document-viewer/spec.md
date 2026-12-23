@@ -1,7 +1,7 @@
 ---
 title: "文档预览与源码编辑器的选择和剪贴板操作"
 owner: "@vince6799"
-decisions: ["ADR-shared-00004"]
+decisions: ["ADR-shared-00004", "ADR-document-viewer-00001", "ADR-document-viewer-00002", "ADR-document-viewer-00003", "ADR-document-viewer-00004"]
 ---
 
 # 文档预览与源码编辑器的选择和剪贴板操作
@@ -73,7 +73,7 @@ Not in scope：
 - Status: planned
 - Given: 应用内有可编辑的文本文件（包括 md/html 的源码视图）显示在内容区域
 - When: 用户查看内容区域顶部的行号复选框
-- Then: 复选框显示在内容区域顶部；勾选时显示行号，取消勾选时隐藏；代码文件默认勾选，md/html 源码默认不勾选；每个文件记住自己的勾选状态
+- Then: 复选框显示在内容区域顶部；勾选时显示行号，取消勾选时隐藏；代码文件默认勾选，md/html 源码默认不勾选；在同一次应用运行中，每个文件记住自己的勾选状态；重启应用后恢复默认值
 
 #### BHV-document-viewer-007: 编辑时在状态栏显示光标位置
 
@@ -113,6 +113,10 @@ Not in scope：
 ## Choices
 
 * ADR-shared-00004：Windows/Linux 使用 Ctrl，macOS 使用 Command；用户已接受此修饰键约定。
+* ADR-document-viewer-00001：可编辑文本的扩展名白名单手动维护（`TEXT_EXTENSIONS`），由 Vince Ding 于 2026-12-23 接受。
+* ADR-document-viewer-00002：编辑器撤销与重做使用自建撤销栈，由 Vince Ding 于 2026-12-23 接受。
+* ADR-document-viewer-00003：Highlight.js 语言包按需内嵌，仅当文档包含对应代码文件时，由 Vince Ding 于 2026-12-23 接受。
+* ADR-document-viewer-00004：行号复选框的状态只在应用运行期间按文件记忆，不持久化，由 Vince Ding 于 2026-12-23 接受。
 * spec-level: 快捷键覆盖渲染预览（Markdown 与 HTML/交互页）和可编辑源码框，不覆盖只读源码视图；由 Vince Ding 于 2026-12-22 在 `ddd-spec` 中选择此范围。
 * spec-level: 预览全选只选当前文档内容，不选应用工具栏等界面；这是用户所说“右侧内容区域全选”的范围。
 * spec-level: 规格描述可观察的选择与剪贴板结果，不规定浏览器默认行为或自定义事件处理等实现方式；实现方式仅影响此 capability，可在 build 中调整。
