@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.1.17](https://github.com/vince6799/DocDesk/compare/v0.1.16...v0.1.17) (2026-12-23)
+
+
+### ✨ 新功能 / Features
+
+* editor line numbers, undo, cursor status, text editing and syntax highlighting ([#55](https://github.com/vince6799/DocDesk/issues/55)) ([53f4c78](https://github.com/vince6799/DocDesk/commit/53f4c7876a3f02f03784b8ef00b72cf5c8544267))
+
+
+### 🐛 问题修复 / Bug Fixes
+
+* apply cargo fmt to editor build files ([#61](https://github.com/vince6799/DocDesk/issues/61)) ([df0d335](https://github.com/vince6799/DocDesk/commit/df0d3355d9e379541f431c8953cc5664af1fcc43))
+
+
+### 📝 文档 / Docs
+
+* accept ADR-shared-00005 ([#64](https://github.com/vince6799/DocDesk/issues/64)) ([6bda2f9](https://github.com/vince6799/DocDesk/commit/6bda2f90c653b7ddb0fd817894fabc09eb7e10bf))
+* document editor features and add Traditional Chinese to site ([989f58d](https://github.com/vince6799/DocDesk/commit/989f58d2afe50abefe9d4001de3a926a1b4bf43c))
+* document editor features and add Traditional Chinese to site ([#60](https://github.com/vince6799/DocDesk/issues/60)) ([ba2229f](https://github.com/vince6799/DocDesk/commit/ba2229f04c41be4673dd31ee262eff554b775c89))
+* merge into main with a merge commit, into develop with squash or rebase ([#58](https://github.com/vince6799/DocDesk/issues/58)) ([8633b2e](https://github.com/vince6799/DocDesk/commit/8633b2e78af336150f15b750eb79bac9c750fe72))
+* propose ADR-shared-00005 commit Co-Authored-By trailer convention ([#63](https://github.com/vince6799/DocDesk/issues/63)) ([76aa425](https://github.com/vince6799/DocDesk/commit/76aa425c4e742a9ce607488c03e4d7961c2c902f))
+
+
+### 📦 构建 / Build
+
+* make editor behaviours 006-011 active with tests that prove their Then ([#56](https://github.com/vince6799/DocDesk/issues/56)) ([#57](https://github.com/vince6799/DocDesk/issues/57)) ([9df1e61](https://github.com/vince6799/DocDesk/commit/9df1e618cf51a149f303fef6325e14e25aa50be7))
+
 ## [0.1.16](https://github.com/vince6799/DocDesk/compare/v0.1.15...v0.1.16) (2026-12-23)
 
 
