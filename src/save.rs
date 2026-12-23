@@ -268,7 +268,8 @@ fn write_document_with_policy(
         .rsplit_once('.')
         .map(|(_, e)| e.to_ascii_lowercase())
         .unwrap_or_default();
-    let text_ok = EDITABLE.contains(&ext.as_str()) || crate::config::TEXT_EXTENSIONS.contains(&ext.as_str());
+    let text_ok =
+        EDITABLE.contains(&ext.as_str()) || crate::config::TEXT_EXTENSIONS.contains(&ext.as_str());
     if (!encoding_only && !text_ok) || !ext_matches(extensions, &name) {
         return Err(loc_err(lang, "save.err.unsupportedType"));
     }

@@ -4,14 +4,12 @@ use std::collections::HashSet;
 use std::fs;
 use std::path::PathBuf;
 
-use crate::config::{RootDir, normalize_extensions};
 use super::write_document;
+use crate::config::{RootDir, normalize_extensions};
 
 fn temp_root(name: &str) -> (PathBuf, Vec<RootDir>) {
-    let base = std::env::temp_dir().join(format!(
-        "docdesk-text-files-{name}-{}",
-        std::process::id()
-    ));
+    let base =
+        std::env::temp_dir().join(format!("docdesk-text-files-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&base);
     let root = base.join("docs");
     fs::create_dir_all(&root).unwrap();
