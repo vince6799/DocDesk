@@ -9,7 +9,7 @@ use semver::Version;
 use serde::{Deserialize, Serialize};
 use url::Url;
 
-const RELEASE_API: &str = "https://api.github.com/repos/vince6799/DocDesk/releases/latest";
+const RELEASE_LATEST: &str = "https://github.com/vince6799/DocDesk/releases/latest";
 pub const CACHE_FILE_NAME: &str = "update-state.json";
 const CHECK_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
 
@@ -29,21 +29,25 @@ pub enum CheckOutcome {
 
 #[derive(Debug, Default, Serialize, Deserialize)]
 struct CheckCache {
-    etag: Option<String>,
     checked_at: Option<u64>,
     latest_version: Option<String>,
     release_url: Option<String>,
 }
 
-#[derive(Deserialize)]
-struct GithubRelease {
-    tag_name: String,
-    html_url: String,
+/// Check the latest stable GitHub release through the releases/latest redirect, which is
+/// not subject to the GitHub REST API rate limit. The result is cached separately from
+/// user settings; a forced check bypasses the 24-hour interval.
+pub fn check_for_update(current: &str, cache_path: &Path, force: bool) -> Result<CheckOutcome> {
+    check_for_update_from(RELEASE_LATEST, current, cache_path, force)
 }
 
-/// Check the latest stable GitHub release. The result and ETag are cached separately
-/// from user settings; a forced check bypasses the 24-hour interval but still uses ETag.
-pub fn check_for_update(current: &str, cache_path: &Path, force: bool) -> Result<CheckOutcome> {
+/// `check_for_update` 的可注入端点版本：测试用本地服务器替代 GitHub。
+fn check_for_update_from(
+    base: &str,
+    current: &str,
+    cache_path: &Path,
+    force: bool,
+) -> Result<CheckOutcome> {
     let _guard = CHECK_LOCK
         .lock()
         .map_err(|_| anyhow::anyhow!("Update check lock is poisoned"))?;
@@ -61,34 +65,20 @@ pub fn check_for_update(current: &str, cache_path: &Path, force: bool) -> Result
     }
 
     let agent = ureq::AgentBuilder::new()
+        // 不跟随重定向：302 的 Location 就是最新发布页，且不经过 REST API 限流
+        .redirects(0)
         .timeout_connect(Duration::from_secs(5))
         .timeout_read(Duration::from_secs(8))
         .timeout_write(Duration::from_secs(5))
         .build();
-    let mut request = agent
-        .get(RELEASE_API)
-        .set("User-Agent", &format!("DocDesk/{current}"))
-        .set("Accept", "application/vnd.github+json");
-    if let Some(etag) = &cache.etag {
-        request = request.set("If-None-Match", etag);
-    }
 
-    log_info!(
-        "Update check: requesting {RELEASE_API} (current {current}, force {force}, ETag {})",
-        if cache.etag.is_some() {
-            "present"
-        } else {
-            "none"
-        }
-    );
-    let response = match request.call() {
+    log_info!("Update check: requesting {base} (current {current}, force {force})");
+    let response = match agent
+        .get(base)
+        .set("User-Agent", &format!("DocDesk/{current}"))
+        .call()
+    {
         Ok(response) => response,
-        Err(ureq::Error::Status(304, response)) => {
-            cache.etag = response.header("ETag").map(str::to_owned).or(cache.etag);
-            cache.checked_at = Some(now);
-            save_cache(cache_path, &cache);
-            return Ok(cached_outcome(current, &cache).unwrap_or(CheckOutcome::UpToDate));
-        }
         Err(ureq::Error::Status(code, response)) => {
             let headers = remote_headers(&response);
             let body = response.into_string().unwrap_or_default();
@@ -97,46 +87,44 @@ pub fn check_for_update(current: &str, cache_path: &Path, force: bool) -> Result
                 &format!("HTTP {code}{headers}"),
                 &body,
             );
-            bail!("Failed to query latest GitHub release: HTTP {code}");
+            bail!("Failed to resolve latest GitHub release: HTTP {code}");
         }
         Err(error) => {
             log_failure("network request failed", &error.to_string(), "");
-            return Err(error).context("Failed to query latest GitHub release");
+            return Err(error).context("Failed to resolve latest GitHub release");
         }
     };
 
     let status = response.status();
-    let etag = response.header("ETag").map(str::to_owned);
     let headers = remote_headers(&response);
-    let body = response
-        .into_string()
-        .context("Failed to read GitHub Releases response")?;
-    if status != 200 {
+    if !(300..400).contains(&status) {
+        let body = response.into_string().unwrap_or_default();
         log_failure(
-            "non-200 response from remote",
+            "no redirect from releases/latest",
             &format!("HTTP {status}{headers}"),
             &body,
         );
-        bail!("GitHub Releases API returned HTTP {status}");
+        bail!("Update endpoint returned HTTP {status} instead of a redirect");
     }
-    let release: GithubRelease = match serde_json::from_str(&body) {
+    let location = response.header("Location").unwrap_or_default();
+    let release = match latest_from_location(base, location) {
         Ok(release) => release,
         Err(error) => {
-            log_failure("response parse failed", &format!("{error}{headers}"), &body);
-            return Err(error).context("Failed to parse GitHub Releases response");
+            log_failure(
+                "redirect Location parse failed",
+                &format!("{error}{headers}"),
+                location,
+            );
+            return Err(error);
         }
     };
-    let version = release
-        .tag_name
-        .strip_prefix('v')
-        .unwrap_or(&release.tag_name);
-    let latest = match Version::parse(version) {
+    let latest = match Version::parse(&release.version) {
         Ok(latest) => latest,
         Err(error) => {
             log_failure(
                 "release tag is not a valid SemVer version",
-                &release.tag_name,
-                &body,
+                &release.version,
+                location,
             );
             return Err(error).context("Release tag is not a valid SemVer version");
         }
@@ -144,14 +132,12 @@ pub fn check_for_update(current: &str, cache_path: &Path, force: bool) -> Result
     let current =
         Version::parse(current).context("Current app version is not a valid SemVer version")?;
     if !latest.pre.is_empty() {
-        bail!("Ignoring pre-release version {}", release.tag_name);
+        bail!("Ignoring pre-release version {}", release.version);
     }
-    validate_release_url(&release.html_url)?;
 
-    cache.etag = etag;
     cache.checked_at = Some(now);
     cache.latest_version = Some(latest.to_string());
-    cache.release_url = Some(release.html_url.clone());
+    cache.release_url = Some(release.url.clone());
     save_cache(cache_path, &cache);
 
     log_info!(
@@ -163,13 +149,30 @@ pub fn check_for_update(current: &str, cache_path: &Path, force: bool) -> Result
         }
     );
     if latest > current {
-        Ok(CheckOutcome::Available(ReleaseInfo {
-            version: latest.to_string(),
-            url: release.html_url,
-        }))
+        Ok(CheckOutcome::Available(release))
     } else {
         Ok(CheckOutcome::UpToDate)
     }
+}
+
+/// 从 releases/latest 重定向的 Location 解析最新版本号与发布页地址。
+/// GitHub 返回的可能是绝对地址或相对路径，统一用 Url::join 解析后再校验归属。
+fn latest_from_location(base: &str, location: &str) -> Result<ReleaseInfo> {
+    if location.is_empty() {
+        bail!("Redirect response has no Location header");
+    }
+    let base = Url::parse(base).context("Invalid releases/latest base URL")?;
+    let url = base
+        .join(location)
+        .context("Invalid redirect Location header")?
+        .to_string();
+    validate_release_url(&url)?;
+    let tag = url
+        .rsplit_once("/releases/tag/")
+        .map(|(_, tag)| tag.to_owned())
+        .context("Redirect Location does not point to a release tag")?;
+    let version = tag.strip_prefix('v').unwrap_or(&tag).to_owned();
+    Ok(ReleaseInfo { version, url })
 }
 
 /// 响应正文在日志中的最大字符数，避免错误页面撑爆日志文件
@@ -272,107 +275,4 @@ fn unix_time() -> u64 {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    const URL: &str = "https://github.com/vince6799/DocDesk/releases/tag/v0.2.0";
-
-    fn cache(version: &str, url: &str, checked_at: Option<u64>) -> CheckCache {
-        CheckCache {
-            etag: None,
-            checked_at,
-            latest_version: Some(version.into()),
-            release_url: Some(url.into()),
-        }
-    }
-
-    fn temp_file(name: &str) -> std::path::PathBuf {
-        let dir =
-            std::env::temp_dir().join(format!("docdesk-update-{}-{name}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        dir.join("update-cache.json")
-    }
-
-    #[test]
-    fn newer_cached_version_is_available() {
-        match cached_outcome("0.1.8", &cache("0.2.0", URL, None)) {
-            Some(CheckOutcome::Available(info)) => {
-                assert_eq!(info.version, "0.2.0");
-                assert_eq!(info.url, URL);
-            }
-            other => panic!("期望有新版本，实际为 {other:?}"),
-        }
-    }
-
-    #[test]
-    fn same_or_older_cached_version_is_up_to_date() {
-        assert!(matches!(
-            cached_outcome("0.2.0", &cache("0.2.0", URL, None)),
-            Some(CheckOutcome::UpToDate)
-        ));
-        assert!(matches!(
-            cached_outcome("0.3.0", &cache("0.2.0", URL, None)),
-            Some(CheckOutcome::UpToDate)
-        ));
-    }
-
-    #[test]
-    fn invalid_versions_are_ignored() {
-        assert!(cached_outcome("not-a-version", &cache("0.2.0", URL, None)).is_none());
-        assert!(cached_outcome("0.1.8", &cache("v0.2", URL, None)).is_none());
-        assert!(cached_outcome("0.1.8", &CheckCache::default()).is_none());
-    }
-
-    #[test]
-    fn release_url_must_point_to_this_repo() {
-        assert!(validate_release_url(URL).is_ok());
-        for bad in [
-            "http://github.com/vince6799/DocDesk/releases/tag/v0.2.0",
-            "https://example.com/vince6799/DocDesk/releases/tag/v0.2.0",
-            "https://github.com/someone/else/releases/tag/v0.2.0",
-            "https://github.com/vince6799/DocDesk/releases/latest",
-            "not a url",
-        ] {
-            assert!(validate_release_url(bad).is_err(), "应拒绝 {bad}");
-        }
-    }
-
-    #[test]
-    fn cached_outcome_rejects_foreign_release_url() {
-        let bad = cache("0.2.0", "https://example.com/x", None);
-        assert!(cached_outcome("0.1.8", &bad).is_none());
-    }
-
-    #[test]
-    fn fresh_cache_is_used_without_network() {
-        // checked_at 为当前时间：24 小时内不会访问 GitHub，直接使用缓存结果
-        let path = temp_file("fresh");
-        save_cache(&path, &cache("0.2.0", URL, Some(unix_time())));
-        match check_for_update("0.1.8", &path, false).unwrap() {
-            CheckOutcome::Available(info) => assert_eq!(info.version, "0.2.0"),
-            other => panic!("期望使用缓存的新版本，实际为 {other:?}"),
-        }
-    }
-
-    #[test]
-    fn cache_round_trips_through_disk() {
-        let path = temp_file("roundtrip");
-        let saved = cache("0.2.0", URL, Some(123));
-        save_cache(&path, &saved);
-        let loaded = read_cache(&path);
-        assert_eq!(loaded.latest_version.as_deref(), Some("0.2.0"));
-        assert_eq!(loaded.release_url.as_deref(), Some(URL));
-        assert_eq!(loaded.checked_at, Some(123));
-        let _ = fs::remove_dir_all(path.parent().unwrap());
-    }
-
-    #[test]
-    fn missing_or_corrupt_cache_is_treated_as_empty() {
-        let path = temp_file("corrupt");
-        assert!(read_cache(&path).latest_version.is_none());
-        fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::write(&path, "{ not json").unwrap();
-        assert!(read_cache(&path).latest_version.is_none());
-        let _ = fs::remove_dir_all(path.parent().unwrap());
-    }
-}
+mod tests;
