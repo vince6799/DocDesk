@@ -11,7 +11,10 @@
 - **即時監控目錄：** 遞迴監聽索引目錄中的檔案和資料夾變更，並在變更後更新索引；短時間內的多次變更會合併處理，減少重複掃描。
 - **預覽與原始碼：** 可預覽或查看 Markdown、HTML、TXT、CSV 等檔案的原始碼。HTML 頁面會在沙箱 iframe 中顯示，也可以在頁面內按 Esc 離開全螢幕。
 - **Mermaid 圖表：** 直接呈現文件中的 Mermaid 圖表。呈現時會修正常見語法問題，不會修改原始檔案。
-- **直接編輯：** 可直接編輯 Markdown 和 HTML 原始碼，按 `Ctrl/⌘+S` 儲存。有尚未儲存的變更時，切換檔案前會先詢問。
+- **直接編輯：** 可直接編輯 Markdown、HTML 以及純文字檔案（txt、log、JSON、YAML、TOML 和常見原始碼），按 `Ctrl/⌘+S` 儲存。有尚未儲存的變更時，切換檔案前會先詢問。
+- **編輯器功能：** 可在內容區頂部切換行號顯示（程式碼檔案預設顯示）；狀態列顯示游標位置（行、欄）；支援復原與重做，使用 `Ctrl/⌘+Z` 和 `Ctrl/⌘+Shift+Z`（Windows/Linux 還可用 `Ctrl+Y`）。
+- **語法高亮：** 原始碼檢視支援常見程式語言著色，如 Go、Java、Python、JavaScript、TypeScript、Rust、C、C++、C#、Swift 等；不支援的副檔名以純文字顯示。
+- **複製與貼上：** 預覽中可複製選取文字並全選目前文件；編輯器中支援複製、貼上和全選。Windows/Linux 使用 `Ctrl`，macOS 使用 `⌘`。
 - **檔案管理：** 可新增資料夾和檔案、重新命名、刪除，也可拖放移動檔案或資料夾。新檔案的副檔名必須先在設定中啟用。
 - **檔案檢視：** 可切換清單檢視和圖示檢視，並依名稱、類型、大小、建立時間或修改時間排序；資料夾會排在前面。
 - **收藏與最近瀏覽：** 資料儲存在應用程式資料庫中，更新應用程式後仍會保留。
@@ -80,6 +83,8 @@ docdesk-cli -c docdesk.toml                # 讀取設定檔
 | --- | --- |
 | 顯示或隱藏目錄樹 | `Ctrl/⌘+B` |
 | 儲存目前編輯 | `Ctrl/⌘+S` |
+| 復原或重做目前編輯 | `Ctrl/⌘+Z` / `Ctrl/⌘+Shift+Z`（Windows/Linux 還可用 `Ctrl+Y`） |
+| 複製、貼上或全選 | `Ctrl/⌘+C` / `Ctrl/⌘+V` / `Ctrl/⌘+A` |
 | 離開全螢幕或最大化 | `Esc` |
 
 ## 資料與記錄檔
@@ -96,6 +101,7 @@ docdesk-cli -c docdesk.toml                # 讀取設定檔
 - 檢查間隔不能短於 10 分鐘。
 - `docdesk.html` 以及 `target/`、`.git/` 等預設排除項目不會被索引。
 - 圖形介面會透過檔案指紋（路徑、大小和修改時間）判斷檔案是否變更；偵測到變更後會重新整理頁面。
+- 設定的索引副檔名必須是文字檔副檔名（如 md、txt、json、rs）；pdf、png 等二進位類型會被拒絕。
 - CI 已設定 Windows 和 Linux 建置，但目前主要在 macOS 上驗證本專案。
 
 ## 專案結構
@@ -111,7 +117,8 @@ src/
   store.rs             收藏與最近瀏覽（SQLite）
   i18n.rs              四種語言的介面文字
   template.html        單一檔案頁面（HTML、CSS 和 JavaScript）
-assets/                Mermaid 指令碼及其授權條款
+  keyboard_shortcuts.js 複製、貼上和全選快速鍵（圖形介面與 docdesk.html 共用）
+assets/                Mermaid 和 Highlight.js 指令碼及其授權條款
 packaging/macos/       macOS 應用程式打包指令碼
 site/                  GitHub Pages 專案介紹頁
 ```
@@ -119,3 +126,4 @@ site/                  GitHub Pages 專案介紹頁
 ## 第三方元件
 
 - [Mermaid](https://github.com/mermaid-js/mermaid)，採用 MIT 授權（請參閱 `assets/mermaid.LICENSE`）
+- [Highlight.js](https://highlightjs.org/)，採用 BSD 3-Clause 授權（請參閱 `assets/highlight.LICENSE`）
