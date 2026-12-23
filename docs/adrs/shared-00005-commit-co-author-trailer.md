@@ -1,7 +1,7 @@
 ---
 id: ADR-shared-00005
 title: "AI 模型参与编写的提交追加 Co-Authored-By 署名"
-status: proposed
+status: accepted
 scope: shared
 applies-to: ["**"]
 decision-makers: ["Vince Ding"]
@@ -64,7 +64,7 @@ Review。提交信息在 pull request review 中人工检查；没有自动化�
 ## More Information
 
 * 由 zhipu/glm-5.3-flash agent 依据 Vince Ding 2026-12-23 的指示起草；决策内容（trailer 格式、邮箱回退到所有者账户邮箱）均来自该指示，起草中未额外添加其他内容。
-* 状态 `proposed`，等待 Vince Ding 决定；合并包含本 ADR 的 pull request 即视为接受。
+* Vince Ding (`@vince6799`) 于 2026-12-23 合并 pull request #63，接受本 ADR。
 
 ## Revisit when
 
@@ -72,4 +72,4 @@ Review。提交信息在 pull request review 中人工检查；没有自动化�
 
 ## Revisions
 
-* r1, 2026-12-23, initial. Proposed by zhipu/glm-5.3-flash agent; awaiting decision by Vince Ding.
+* r1, 2026-12-23, initial. Proposed by zhipu/glm-5.3-flash agent; accepted by Vince Ding on 2026-12-23.
