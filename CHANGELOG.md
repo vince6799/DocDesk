@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.1.16](https://github.com/vince6799/DocDesk/compare/v0.1.15...v0.1.16) (2026-12-23)
+
+
+### 🐛 问题修复 / Bug Fixes
+
+* restore editor copy and paste shortcuts ([3c586fd](https://github.com/vince6799/DocDesk/commit/3c586fd8fa9e958605d122e014fe3c13f1a42420))
+* restore editor copy and paste shortcuts ([#43](https://github.com/vince6799/DocDesk/issues/43)) ([#44](https://github.com/vince6799/DocDesk/issues/44)) ([f7cefae](https://github.com/vince6799/DocDesk/commit/f7cefae0dbc9088f7e7291c2f2fbd1dcd5104742))
+
+
+### 📦 构建 / Build
+
+* prepare conflict-free content for release PR [#45](https://github.com/vince6799/DocDesk/issues/45) ([#46](https://github.com/vince6799/DocDesk/issues/46)) ([#47](https://github.com/vince6799/DocDesk/issues/47)) ([0ca0566](https://github.com/vince6799/DocDesk/commit/0ca0566031ca42c45a4b08db44892886740623fc))
+
 ## [0.1.15](https://github.com/vince6799/DocDesk/compare/v0.1.14...v0.1.15) (2026-12-22)
 
 
