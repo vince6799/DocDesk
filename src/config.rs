@@ -42,10 +42,10 @@ pub const DEFAULT_EXTENSIONS: &[&str] = &[
 /// 允许作为文本处理的扩展名（不含点，小写）。扩展名配置只能选这里的类型，
 /// 保存端的普通文本写回也使用同一份白名单。
 pub const TEXT_EXTENSIONS: &[&str] = &[
-    "md", "markdown", "htm", "html", "txt", "text", "log", "csv", "tsv", "json",
-    "yaml", "yml", "toml", "ini", "cfg", "conf", "xml", "py", "rs", "js", "jsx",
-    "ts", "tsx", "css", "sh", "go", "java", "c", "h", "cc", "cpp", "hpp", "sql",
-    "rb", "php", "swift", "kt", "lua", "bat", "ps1", "cs", "m", "mm",
+    "md", "markdown", "htm", "html", "txt", "text", "log", "csv", "tsv", "json", "yaml", "yml",
+    "toml", "ini", "cfg", "conf", "xml", "py", "rs", "js", "jsx", "ts", "tsx", "css", "sh", "go",
+    "java", "c", "h", "cc", "cpp", "hpp", "sql", "rb", "php", "swift", "kt", "lua", "bat", "ps1",
+    "cs", "m", "mm",
 ];
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum, Serialize, Deserialize)]
