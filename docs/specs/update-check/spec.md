@@ -73,7 +73,7 @@ Not in scope：
 - Status: planned
 - Given: 从 `Location` 解析出的 tag 带预发布后缀（如 `v1.0.0-rc.1`）
 - When: 检查运行
-- Then: 不提示更新，结果按"已是最新"处理
+- Then: 检查以错误结束并记录忽略原因；不显示更新提示
 
 #### BHV-update-check-007: 归属校验拒绝非本仓库发布页
 
