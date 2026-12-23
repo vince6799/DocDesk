@@ -11,7 +11,10 @@
 - **Live folder monitoring:** Watches indexed folders recursively and refreshes the index after file or folder changes. Nearby changes are grouped to avoid repeated scans.
 - **Preview and source:** Preview or view the source of Markdown, HTML, TXT, CSV, and other supported files. HTML pages open in a sandboxed iframe; press Esc inside the page to leave fullscreen.
 - **Mermaid diagrams:** Render Mermaid diagrams in documents. Common syntax issues are corrected for rendering without changing the source file.
-- **In-place editing:** Edit Markdown and HTML source directly. Press `Ctrl/⌘+S` to save. DocDesk asks before switching files when there are unsaved changes.
+- **In-place editing:** Edit Markdown, HTML, and plain text files (txt, log, JSON, YAML, TOML, and common source code) directly. Press `Ctrl/⌘+S` to save. DocDesk asks before switching files when there are unsaved changes.
+- **Editor features:** Toggle line numbers above the content area (code files show them by default); see the cursor position (row, column) in the status bar; undo or redo edits with `Ctrl/⌘+Z` and `Ctrl/⌘+Shift+Z` (`Ctrl+Y` also works on Windows/Linux).
+- **Syntax highlighting:** Source views colorize common languages such as Go, Java, Python, JavaScript, TypeScript, Rust, C, C++, C#, and Swift; unsupported extensions show as plain text.
+- **Copy and paste:** Copy and select all work in rendered previews, and copy, paste, and select all work in the editor. Windows/Linux use `Ctrl`, macOS uses `⌘`.
 - **File management:** Create folders and files, rename or delete items, and move files or folders by dragging them. New file extensions must be enabled in settings.
 - **File views:** Switch between list and icon views. Sort by name, type, size, creation time, or modification time; folders stay at the top.
 - **Favorites and recent documents:** Stored in the app database and kept when the app is updated.
@@ -80,6 +83,8 @@ See [`docdesk.example.toml`](docdesk.example.toml) for configuration options. Pr
 | --- | --- |
 | Show or hide the folder tree | `Ctrl/⌘+B` |
 | Save the current edit | `Ctrl/⌘+S` |
+| Undo or redo the current edit | `Ctrl/⌘+Z` / `Ctrl/⌘+Shift+Z` (`Ctrl+Y` also works on Windows/Linux) |
+| Copy, paste, or select all | `Ctrl/⌘+C` / `Ctrl/⌘+V` / `Ctrl/⌘+A` |
 | Exit fullscreen or maximize mode | `Esc` |
 
 ## Data and logs
@@ -96,6 +101,7 @@ Data is stored outside the app bundle and is kept when the app is updated or rei
 - Refresh intervals shorter than 10 minutes are rejected.
 - `docdesk.html` and default exclusions such as `target/` and `.git/` are not indexed.
 - Settings support up to 100 additional excluded directory names, applied at any depth.
+- Configured index extensions must be text file extensions (such as md, txt, json, or rs); binary types such as pdf or png are rejected.
 - The graphical app shows the first directory level immediately, loads deeper folders on demand, and checks file fingerprints in the background.
 - CI is configured to build on Windows and Linux, though the project is primarily tested on macOS.
 
@@ -112,7 +118,8 @@ src/
   store.rs             Favorites and recent documents (SQLite)
   i18n.rs              Interface text in four languages
   template.html        Single-file page (HTML, CSS, and JavaScript)
-assets/                Mermaid script and license
+  keyboard_shortcuts.js Clipboard and selection shortcuts shared by the app and docdesk.html
+assets/                Mermaid and Highlight.js bundles with their licenses
 packaging/macos/       macOS app packaging script
 site/                  GitHub Pages project site
 ```
@@ -120,3 +127,4 @@ site/                  GitHub Pages project site
 ## Third-party components
 
 - [Mermaid](https://github.com/mermaid-js/mermaid), MIT licensed (see `assets/mermaid.LICENSE`)
+- [Highlight.js](https://highlightjs.org/), BSD 3-Clause licensed (see `assets/highlight.LICENSE`)
