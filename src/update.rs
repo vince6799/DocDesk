@@ -38,6 +38,16 @@ struct CheckCache {
 /// not subject to the GitHub REST API rate limit. The result is cached separately from
 /// user settings; a forced check bypasses the 24-hour interval.
 pub fn check_for_update(current: &str, cache_path: &Path, force: bool) -> Result<CheckOutcome> {
+    check_for_update_from(RELEASE_LATEST, current, cache_path, force)
+}
+
+/// `check_for_update` 的可注入端点版本：测试用本地服务器替代 GitHub。
+fn check_for_update_from(
+    base: &str,
+    current: &str,
+    cache_path: &Path,
+    force: bool,
+) -> Result<CheckOutcome> {
     let _guard = CHECK_LOCK
         .lock()
         .map_err(|_| anyhow::anyhow!("Update check lock is poisoned"))?;
@@ -62,9 +72,9 @@ pub fn check_for_update(current: &str, cache_path: &Path, force: bool) -> Result
         .timeout_write(Duration::from_secs(5))
         .build();
 
-    log_info!("Update check: requesting {RELEASE_LATEST} (current {current}, force {force})");
+    log_info!("Update check: requesting {base} (current {current}, force {force})");
     let response = match agent
-        .get(RELEASE_LATEST)
+        .get(base)
         .set("User-Agent", &format!("DocDesk/{current}"))
         .call()
     {
@@ -94,10 +104,10 @@ pub fn check_for_update(current: &str, cache_path: &Path, force: bool) -> Result
             &format!("HTTP {status}{headers}"),
             &body,
         );
-        bail!("GitHub releases/latest returned HTTP {status} instead of a redirect");
+        bail!("Update endpoint returned HTTP {status} instead of a redirect");
     }
     let location = response.header("Location").unwrap_or_default();
-    let release = match latest_from_location(RELEASE_LATEST, location) {
+    let release = match latest_from_location(base, location) {
         Ok(release) => release,
         Err(error) => {
             log_failure(
@@ -265,146 +275,4 @@ fn unix_time() -> u64 {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    const URL: &str = "https://github.com/vince6799/DocDesk/releases/tag/v0.2.0";
-
-    fn cache(version: &str, url: &str, checked_at: Option<u64>) -> CheckCache {
-        CheckCache {
-            checked_at,
-            latest_version: Some(version.into()),
-            release_url: Some(url.into()),
-        }
-    }
-
-    fn temp_file(name: &str) -> std::path::PathBuf {
-        let dir =
-            std::env::temp_dir().join(format!("docdesk-update-{}-{name}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        dir.join("update-cache.json")
-    }
-
-    #[test]
-    fn newer_cached_version_is_available() {
-        match cached_outcome("0.1.8", &cache("0.2.0", URL, None)) {
-            Some(CheckOutcome::Available(info)) => {
-                assert_eq!(info.version, "0.2.0");
-                assert_eq!(info.url, URL);
-            }
-            other => panic!("期望有新版本，实际为 {other:?}"),
-        }
-    }
-
-    #[test]
-    fn same_or_older_cached_version_is_up_to_date() {
-        assert!(matches!(
-            cached_outcome("0.2.0", &cache("0.2.0", URL, None)),
-            Some(CheckOutcome::UpToDate)
-        ));
-        assert!(matches!(
-            cached_outcome("0.3.0", &cache("0.2.0", URL, None)),
-            Some(CheckOutcome::UpToDate)
-        ));
-    }
-
-    #[test]
-    fn invalid_versions_are_ignored() {
-        assert!(cached_outcome("not-a-version", &cache("0.2.0", URL, None)).is_none());
-        assert!(cached_outcome("0.1.8", &cache("v0.2", URL, None)).is_none());
-        assert!(cached_outcome("0.1.8", &CheckCache::default()).is_none());
-    }
-
-    #[test]
-    fn release_url_must_point_to_this_repo() {
-        assert!(validate_release_url(URL).is_ok());
-        for bad in [
-            "http://github.com/vince6799/DocDesk/releases/tag/v0.2.0",
-            "https://example.com/vince6799/DocDesk/releases/tag/v0.2.0",
-            "https://github.com/someone/else/releases/tag/v0.2.0",
-            "https://github.com/vince6799/DocDesk/releases/latest",
-            "not a url",
-        ] {
-            assert!(validate_release_url(bad).is_err(), "应拒绝 {bad}");
-        }
-    }
-
-    #[test]
-    fn location_header_resolves_absolute_and_relative() {
-        let base = "https://github.com/vince6799/DocDesk/releases/latest";
-        let info = latest_from_location(base, URL).unwrap();
-        assert_eq!(info.version, "0.2.0");
-        assert_eq!(info.url, URL);
-
-        let relative = "/vince6799/DocDesk/releases/tag/v0.2.1";
-        let info = latest_from_location(base, relative).unwrap();
-        assert_eq!(info.version, "0.2.1");
-        assert_eq!(
-            info.url,
-            "https://github.com/vince6799/DocDesk/releases/tag/v0.2.1"
-        );
-    }
-
-    #[test]
-    fn location_header_rejects_foreign_or_missing_tags() {
-        let base = "https://github.com/vince6799/DocDesk/releases/latest";
-        assert!(latest_from_location(base, "").is_err());
-        assert!(
-            latest_from_location(base, "https://github.com/vince6799/DocDesk/releases/latest")
-                .is_err()
-        );
-        assert!(
-            latest_from_location(base, "https://example.com/DocDesk/releases/tag/v0.2.0").is_err()
-        );
-        assert!(
-            latest_from_location(base, "https://github.com/someone/else/releases/tag/v0.2.0")
-                .is_err()
-        );
-        assert!(
-            latest_from_location(
-                base,
-                "https://github.com/vince6799/DocDesk/compare/v0.1.16...v0.1.17"
-            )
-            .is_err()
-        );
-    }
-
-    #[test]
-    fn cached_outcome_rejects_foreign_release_url() {
-        let bad = cache("0.2.0", "https://example.com/x", None);
-        assert!(cached_outcome("0.1.8", &bad).is_none());
-    }
-
-    #[test]
-    fn fresh_cache_is_used_without_network() {
-        // checked_at 为当前时间：24 小时内不会访问 GitHub，直接使用缓存结果
-        let path = temp_file("fresh");
-        save_cache(&path, &cache("0.2.0", URL, Some(unix_time())));
-        match check_for_update("0.1.8", &path, false).unwrap() {
-            CheckOutcome::Available(info) => assert_eq!(info.version, "0.2.0"),
-            other => panic!("期望使用缓存的新版本，实际为 {other:?}"),
-        }
-    }
-
-    #[test]
-    fn cache_round_trips_through_disk() {
-        let path = temp_file("roundtrip");
-        let saved = cache("0.2.0", URL, Some(123));
-        save_cache(&path, &saved);
-        let loaded = read_cache(&path);
-        assert_eq!(loaded.latest_version.as_deref(), Some("0.2.0"));
-        assert_eq!(loaded.release_url.as_deref(), Some(URL));
-        assert_eq!(loaded.checked_at, Some(123));
-        let _ = fs::remove_dir_all(path.parent().unwrap());
-    }
-
-    #[test]
-    fn missing_or_corrupt_cache_is_treated_as_empty() {
-        let path = temp_file("corrupt");
-        assert!(read_cache(&path).latest_version.is_none());
-        fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::write(&path, "{ not json").unwrap();
-        assert!(read_cache(&path).latest_version.is_none());
-        let _ = fs::remove_dir_all(path.parent().unwrap());
-    }
-}
+mod tests;
