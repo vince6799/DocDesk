@@ -17,6 +17,8 @@ test("BHV-document-viewer-007: cursor status shows 1-based line and column", () 
   assert.deepEqual(shortcuts.cursorPosition("abc", 2), { line: 1, column: 3 });
   assert.deepEqual(shortcuts.cursorPosition("ab\ncd", 3), { line: 2, column: 1 });
   assert.deepEqual(shortcuts.cursorPosition("ab\ncd", 5), { line: 2, column: 3 });
+  assert.deepEqual(shortcuts.cursorPosition("中文\nab", 3), { line: 2, column: 1 }, "after a newline the column restarts");
+  assert.deepEqual(shortcuts.cursorPosition("中文\nab", 4), { line: 2, column: 2 }, "multibyte text before the cursor counts one per character");
   assert.equal(shortcuts.lineCount("a\nb\n"), 3);
   assert.equal(shortcuts.lineCount(""), 1);
 });
@@ -79,4 +81,11 @@ test("BHV-document-viewer-008: history respects its limit and reset clears it", 
   assert.equal(h.undo(), null);
   h.reset({ text: "z", start: 0, end: 0 });
   assert.equal(h.undo(), null);
+});
+
+test("BHV-document-viewer-008: undo restores the selection saved with the earlier text", () => {
+  const h = shortcuts.createUndoHistory({ text: "abc", start: 1, end: 2 }, { limit: 10 });
+  h.commit({ text: "abcd", start: 4, end: 4 }, { coalesce: false, now: 0 });
+  const restored = h.undo();
+  assert.deepEqual(restored, { text: "abc", start: 1, end: 2 });
 });

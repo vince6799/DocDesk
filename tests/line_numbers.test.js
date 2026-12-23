@@ -26,3 +26,9 @@ test("BHV-document-viewer-006: a new run starts from the defaults again (session
   const restarted = shortcuts.createLineNumberMemory();
   assert.equal(restarted.get("/root/a.py", "py"), true);
 });
+
+test("BHV-document-viewer-006: the user can turn line numbers on for a markup file", () => {
+  const memory = shortcuts.createLineNumberMemory();
+  memory.set("/root/doc.md", true);
+  assert.equal(memory.get("/root/doc.md", "md"), true, "an explicit choice overrides the markdown default");
+});

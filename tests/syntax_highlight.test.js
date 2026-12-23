@@ -52,3 +52,12 @@ test("BHV-document-viewer-011: highlighted HTML splits into balanced lines that 
   const strip = (value) => value.replace(/<[^>]+>/g, "");
   assert.equal(lines.map(strip).join("\n"), strip(html));
 });
+
+test("BHV-document-viewer-011: extension aliases used by the file list resolve to the right language", () => {
+  const hljs = loadHighlighter();
+  assert.equal(shortcuts.languageFor("cs"), "csharp");
+  assert.equal(shortcuts.languageFor("m"), "objectivec");
+  assert.equal(shortcuts.languageFor("py"), "python");
+  assert.ok(hljs.getLanguage(shortcuts.languageFor("cs")), "C# is in the bundle");
+  assert.ok(hljs.getLanguage(shortcuts.languageFor("m")), "Objective-C is in the bundle");
+});
