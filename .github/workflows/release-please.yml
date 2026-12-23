@@ -1,4 +1,4 @@
-# 合并到 main 后由 release-please 维护版本 PR；版本 PR 合并后创建标签与 GitHub Release，并调用 release.yml 构建安装包。
+# After a merge to main, release-please maintains the version PR; merging it creates the tag and GitHub Release, and calls release.yml to build the installers.
 name: release-please
 
 on:
