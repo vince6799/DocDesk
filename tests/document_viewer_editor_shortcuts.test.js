@@ -7,6 +7,8 @@ require("../src/keyboard_shortcuts.js");
 const shortcuts = require("../src/keyboard_shortcuts.js");
 const template = fs.readFileSync(path.join(__dirname, "../src/template.html"), "utf8");
 const editorKeydown = template.match(/ta\.onkeydown = \(e\) => \{([\s\S]*?)\n    \};/)?.[1] || "";
+// BHV-004 paste wiring lives in the document-level keydown listener for the editor.
+const editorClipboardListener = template.match(/document\.addEventListener\("keydown", \(event\) => \{\n  const editor = event\.target;[\s\S]*?\n\}\);/)?.[0] || "";
 
 function loadEditorClipboardHandler() {
   const source = template.match(/^function handleEditorClipboardShortcut\([\s\S]*?^\}/m)?.[0];
@@ -91,7 +93,7 @@ test("BHV-document-viewer-004: tries native paste before asynchronous clipboard 
 });
 
 test("BHV-document-viewer-004: wires editor paste shortcuts through clipboard read and input update", () => {
-  assert.match(editorKeydown, /readText:\s*\(\)\s*=>\s*navigator\.clipboard/);
-  assert.match(editorKeydown, /fallbackPaste:\s*\(\)\s*=>\s*document\.execCommand\("paste"\)/);
-  assert.match(editorKeydown, /dispatchEvent\(new Event\("input"/);
+  assert.match(editorClipboardListener, /readText:\s*\(\)\s*=>\s*navigator\.clipboard/);
+  assert.match(editorClipboardListener, /fallbackPaste:\s*\(\)\s*=>\s*document\.execCommand\("paste"\)/);
+  assert.match(editorClipboardListener, /dispatchEvent\(new Event\("input"/);
 });
