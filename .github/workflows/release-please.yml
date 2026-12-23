@@ -15,8 +15,7 @@ jobs:
       contents: write
       pull-requests: write
     outputs:
-      release_created: ${{ steps.rp.outputs.release_created }}
-      tag_name: ${{ steps.rp.outputs.tag_name }}
+      tag_name: ${{ steps.resolve.outputs.tag_name }}
     steps:
       - id: rp
         uses: googleapis/release-please-action@v4
@@ -24,9 +23,29 @@ jobs:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
 
+      # When this workflow is re-run, the release already exists and the action reports no release, so its
+      # outputs are empty. Fall back to the tag on the pushed commit, which stays after a failed or cancelled
+      # build. Re-run all jobs: re-running only the failed jobs reuses the empty outputs of the first attempt.
+      - id: resolve
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [ "${{ steps.rp.outputs.release_created }}" = "true" ]; then
+            echo "tag_name=${{ steps.rp.outputs.tag_name }}" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # Annotated tags point at a tag object, so match the peeled commit (^{}) as well as the tag itself.
+          tag="$(
+            git ls-remote --tags "https://github.com/${{ github.repository }}.git" \
+              | awk -v sha="${{ github.sha }}" '$1 == sha { sub("^refs/tags/", "", $2); sub(/\^\{\}$/, "", $2); print $2 }' \
+              | sort -V | tail -1 || true
+          )"
+          echo "tag_name=$tag" >> "$GITHUB_OUTPUT"
+
   build:
     needs: release-please
-    if: needs.release-please.outputs.release_created == 'true'
+    if: needs.release-please.outputs.tag_name != ''
     permissions:
       contents: write
       actions: write
