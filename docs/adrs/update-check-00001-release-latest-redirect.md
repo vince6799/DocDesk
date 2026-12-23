@@ -1,7 +1,7 @@
 ---
 id: ADR-update-check-00001
 title: "更新检查通过 releases/latest 重定向解析最新版本，不经 GitHub REST API"
-status: proposed
+status: accepted
 scope: update-check
 applies-to: ["src/update.rs"]
 decision-makers: ["Vince Ding"]
@@ -57,7 +57,7 @@ Review。`src/update.rs` 的单元测试覆盖 `Location` 解析（绝对/相对
 ## More Information
 
 * 由 zhipu/glm-5.3-flash agent 依据 Vince Ding 处理 issue #35 的指示起草；方案 A 即 issue 中列出的"zero-cost, simplest"选项，对应实现已在 pull request #66 提交并在线验证。
-* 状态 `proposed`，等待 Vince Ding 决定；合并包含本 ADR 的 pull request 即视为接受。
+* Vince Ding (`@vince6799`) 于 2026-12-23 合并 pull request #67，接受本 ADR。
 
 ## Revisit when
 
@@ -65,4 +65,4 @@ Review。`src/update.rs` 的单元测试覆盖 `Location` 解析（绝对/相对
 
 ## Revisions
 
-* r1, 2026-12-23, initial. Proposed by zhipu/glm-5.3-flash agent; awaiting decision by Vince Ding.
+* r1, 2026-12-23, initial. Proposed by zhipu/glm-5.3-flash agent; accepted by Vince Ding on 2026-12-23.
