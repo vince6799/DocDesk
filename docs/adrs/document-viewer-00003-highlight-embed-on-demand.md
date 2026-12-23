@@ -5,7 +5,7 @@ status: accepted
 scope: document-viewer
 applies-to: ["src/render.rs", "src/template.html", "assets/highlight.bundle.min.js"]
 decision-makers: ["Vince Ding"]
-revision: 1
+revision: 2
 superseded-by: null
 ---
 
@@ -31,14 +31,17 @@ Highlight.js 全量包（`assets/highlight.bundle.min.js`，1,118,798 字节）�
 
 Chosen option: "C. 按需内嵌：文档包含对应语言的代码文件时才内嵌（推荐）", because embedding only when a document contains a code file whose language needs the highlighter keeps ordinary pages small, following the existing Mermaid precedent (accepted by Vince Ding on 2026-12-23).
 
+修订 r2：应用界面页（`app_html` 生成的页面）是例外，始终内嵌 Highlight.js。应用界面不是单个文档，没有按文档划分的快照，并且编辑器需要对任意代码文件高亮。按需内嵌的条件只适用于静态输出（`write_html` 生成的单文档页面）。Decided by Vince Ding.
+
 ### Consequences
 
 * Good, because pages without code files stay small.
 * Bad, because the embedding condition must be kept in sync with the language mapping.
+* Bad, because the application page still embeds the highlighter (about 1.1MB) regardless of its content, as the exception in r2 allows.
 
 ### Confirmation
 
-Not checked. Plan: a test that the highlighter is embedded only when a document contains a mapped code file, as with Mermaid.
+Tested for static output: `src/render/tests.rs` checks that the condition selects only code files. The application page (`app_html`) is not covered by that test; it always embeds the highlighter (r2).
 
 ## Pros and Cons of the Options
 
@@ -63,3 +66,4 @@ Proposed by Claude (ddd-decide), at the request of Vince Ding, on 2026-12-23. Ac
 ## Revisions
 
 * r1, 2026-12-23, initial. Proposed by Claude; accepted by Vince Ding on 2026-12-23.
+* r2, 2026-12-23, application page (`app_html`) is an exception: the highlighter is always embedded there. Decided by Vince Ding.
