@@ -1954,7 +1954,9 @@ function renderViewer() {
       lineEnding: same ? edit.lineEnding : (lineEndingInfo(f) || { name: "LF" }),
       cursor: same ? edit.cursor : null,
     };
-    if (!same || !editHistories.has(f.path)) {
+    // 历史与文本不一致时（放弃草稿、外部重载等）重建历史，避免撤销回到已丢弃的文本
+    const priorHistory = editHistories.get(f.path);
+    if (!same || !priorHistory || priorHistory.current().text !== ta.value) {
       editHistories.set(f.path, DocDeskKeyboardShortcuts.createUndoHistory({ text: ta.value, start: 0, end: 0 }));
       ta.setSelectionRange(0, 0);
     }
@@ -2035,7 +2037,7 @@ function renderViewer() {
 
     ta.oninput = (e) => {
       edit.text = ta.value;
-      edit.dirty = true;
+      edit.dirty = ta.value !== DATA.files[f.path];
       renderSaveBar();
       history.commit(
         { text: ta.value, start: ta.selectionStart, end: ta.selectionEnd },
