@@ -39,6 +39,15 @@ pub const DEFAULT_EXTENSIONS: &[&str] = &[
     "md", "htm", "html", "txt", "csv", "py", "yaml", "yml", "json",
 ];
 
+/// 允许作为文本处理的扩展名（不含点，小写）。扩展名配置只能选这里的类型，
+/// 保存端的普通文本写回也使用同一份白名单。
+pub const TEXT_EXTENSIONS: &[&str] = &[
+    "md", "markdown", "htm", "html", "txt", "text", "log", "csv", "tsv", "json",
+    "yaml", "yml", "toml", "ini", "cfg", "conf", "xml", "py", "rs", "js", "jsx",
+    "ts", "tsx", "css", "sh", "go", "java", "c", "h", "cc", "cpp", "hpp", "sql",
+    "rb", "php", "swift", "kt", "lua", "bat", "ps1", "cs", "m", "mm",
+];
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Theme {
@@ -119,6 +128,9 @@ where
                 .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '+')
             {
                 return Err(keyed_error("err.extChars", &[part]));
+            }
+            if !TEXT_EXTENSIONS.contains(&ext.as_str()) {
+                return Err(keyed_error("err.extNotText", &[&ext]));
             }
             set.insert(ext);
         }
@@ -1045,7 +1057,9 @@ mod tests {
         }
         assert_eq!(set.len(), 4);
         assert!(normalize_extensions(["  , *"]).is_err());
-        assert!(normalize_extensions(["m d"]).is_ok());
+        assert!(normalize_extensions(["m d"]).is_err(), "m 不是文本扩展名");
+        assert!(normalize_extensions(["pdf"]).is_err(), "pdf 不是文本扩展名");
+        assert!(normalize_extensions(["rs, toml, log"]).is_ok());
         assert!(normalize_extensions(["a/b"]).is_err());
     }
 
@@ -1169,3 +1183,7 @@ mod tests {
         fs::remove_dir_all(&root).ok();
     }
 }
+
+#[cfg(test)]
+#[path = "config/tests.rs"]
+mod document_viewer_tests;

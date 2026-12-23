@@ -1814,6 +1814,19 @@ const STRINGS: &[(&str, [&str; 4])] = &[
         ],
     ),
     (
+        "editor.lineNumbers",
+        ["显示行号", "顯示行號", "Line numbers", "行番号を表示"],
+    ),
+    (
+        "err.extNotText",
+        [
+            "不是文本文件的扩展名，无法配置: {0}",
+            "不是文字檔的副檔名，無法設定: {0}",
+            "Not a text file extension, cannot be configured: {0}",
+            "テキストファイルの拡張子ではないため設定できません: {0}",
+        ],
+    ),
+    (
         "err.extChars",
         [
             "扩展名含非法字符: {0}",
