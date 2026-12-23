@@ -2,14 +2,14 @@
 # 把 DocDesk GUI 可执行文件打包成 macOS 应用包「DocDesk.app」。
 #
 # 用法: make-app.sh <DocDesk 可执行文件> <输出目录> [版本号]
-# 示例: packaging/macos/make-app.sh target/release/docdesk dist 0.1.17 # x-release-please-version
+# 示例: packaging/macos/make-app.sh target/release/docdesk dist 0.1.18 # x-release-please-version
 #
 # 应用包放在哪里，配置文件 docdesk.toml 和默认根目录就以哪里为准（见 config.rs 的 exe_dir）。
 set -euo pipefail
 
 BIN="${1:?usage: make-app.sh <DocDesk executable> <output dir> [version]}"
 OUT="${2:?usage: make-app.sh <DocDesk executable> <output dir> [version]}"
-VER="${3:-0.1.17}" # x-release-please-version
+VER="${3:-0.1.18}" # x-release-please-version
 APP="$OUT/DocDesk.app"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
