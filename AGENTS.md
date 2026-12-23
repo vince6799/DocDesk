@@ -53,7 +53,9 @@ by a repository ruleset.
 - When every step of the task is merged into the task base, open one pull request from the task base to `develop`. Its
   title starts with a conventional commit type (`feat:`, `fix:`, `docs:`, `spec:`, `build:`, `ci:`, `test:`,
   `chore:`), because the release notes are generated from these titles.
-- Merge pull requests with squash or rebase only; the history stays linear.
+- Merge pull requests into `develop` with squash or rebase only; its history stays linear.
+- Merge pull requests into `main` with a merge commit only (`Create a merge commit`), never squash or rebase, so the
+  commits of `develop` keep their original hashes and `main` and `develop` stay mergeable.
 - Agents running in parallel never share a task base; each agent uses its own.
 - Commit, push and open a pull request only when the user asks for it, and the user decides when each pull request
   merges.
