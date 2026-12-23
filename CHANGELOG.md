@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.19](https://github.com/vince6799/DocDesk/compare/v0.1.18...v0.1.19) (2026-12-23)
+
+
+### 📝 文档 / Docs
+
+* explain how to rebuild release installers ([#73](https://github.com/vince6799/DocDesk/issues/73)) ([4d6cb39](https://github.com/vince6799/DocDesk/commit/4d6cb3964a35ffbcd2b357358eef0a8767ef6bcf))
+* explain how to rebuild release installers ([#73](https://github.com/vince6799/DocDesk/issues/73)) ([8de6d9c](https://github.com/vince6799/DocDesk/commit/8de6d9c751a6d3d8ca3ad87ce5c0a457dac23bfb))
+
 ## [0.1.18](https://github.com/vince6799/DocDesk/compare/v0.1.17...v0.1.18) (2026-12-23)
 
 
