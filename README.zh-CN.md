@@ -57,6 +57,16 @@ packaging/macos/make-app.sh target/release/docdesk dist 0.1.18 # x-release-pleas
 # 产物：dist/DocDesk.app
 ```
 
+### 重新构建发布安装包
+
+发布新版本后，`release-please` 工作流会为新的 tag 构建安装包。如果该次构建失败或被取消，重新运行（re-run）该工作流不会再次构建，因为 Release 已经存在。此时应改为触发 `release` 工作流并指定 tag；它会构建所有平台的安装包并上传到已有的 Release，同名文件会被覆盖：
+
+```bash
+gh workflow run release.yml -f tag=v0.1.18
+```
+
+需要安装并登录 GitHub CLI（`gh`），且账号对该仓库有写入权限。也可以在 GitHub 的 Actions 页面中选择 `release` 工作流，点击 **Run workflow** 并填入 tag。
+
 ## 使用方法
 
 ### 图形界面

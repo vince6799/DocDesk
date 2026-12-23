@@ -57,6 +57,16 @@ packaging/macos/make-app.sh target/release/docdesk dist 0.1.18 # x-release-pleas
 # Output: dist/DocDesk.app
 ```
 
+### Rebuild release installers
+
+After a release is published, the `release-please` workflow builds the installers for the new tag. If that build fails or is cancelled, re-running the workflow does not rebuild them, because the release already exists. Trigger the `release` workflow with the tag instead; it builds every platform and uploads the installers to the existing release, replacing files with the same names:
+
+```bash
+gh workflow run release.yml -f tag=v0.1.18
+```
+
+This needs the GitHub CLI (`gh`), logged in to an account with write access to the repository. You can also run it from the Actions tab: choose the `release` workflow, click **Run workflow**, and enter the tag.
+
 ## Usage
 
 ### Graphical app

@@ -57,6 +57,16 @@ packaging/macos/make-app.sh target/release/docdesk dist 0.1.18 # x-release-pleas
 # 出力：dist/DocDesk.app
 ```
 
+### リリースのインストーラーを再ビルドする
+
+リリースが公開されると、`release-please` ワークフローが新しいタグのインストーラーをビルドします。このビルドが失敗したりキャンセルされたりした場合、再実行（re-run）してもリリースが既に存在するためビルドは行われません。代わりに、タグを指定して `release` ワークフローを実行してください。すべてのプラットフォームをビルドし、既存のリリースにインストーラーをアップロードします。同名のファイルは上書きされます：
+
+```bash
+gh workflow run release.yml -f tag=v0.1.18
+```
+
+GitHub CLI（`gh`）をインストールし、リポジトリへの書き込み権限を持つアカウントでログインしておく必要があります。GitHub の Actions ページで `release` ワークフローを選び、**Run workflow** をクリックしてタグを入力して実行することもできます。
+
 ## 使い方
 
 ### GUI アプリ
