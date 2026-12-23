@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>DocDesk</title>
+<!--__HIGHLIGHT__-->
 <!--__MERMAID__-->
 <style>
 :root{
@@ -148,6 +149,24 @@ td.dim{color:var(--muted)}
 #rendered img{max-width:100%}
 /* 源码编辑（仅 UI 应用中的可渲染文件） */
 #editor{flex:1;width:100%;min-height:100%;box-sizing:border-box;margin:0;padding:10px 14px;border:0;outline:none;resize:none;background:var(--bg);color:var(--fg);font:13px/1.5 ui-monospace,Menlo,Consolas,monospace;white-space:pre;tab-size:4}
+:is(#content,#editor-highlight) .hljs-keyword,:is(#content,#editor-highlight) .hljs-selector-tag{color:var(--syn-keyword)}
+:is(#content,#editor-highlight) .hljs-string,:is(#content,#editor-highlight) .hljs-regexp,:is(#content,#editor-highlight) .hljs-template-string{color:var(--syn-string)}
+:is(#content,#editor-highlight) .hljs-comment,:is(#content,#editor-highlight) .hljs-quote{color:var(--syn-comment);font-style:italic}
+:is(#content,#editor-highlight) .hljs-number,:is(#content,#editor-highlight) .hljs-literal{color:var(--syn-number)}
+:is(#content,#editor-highlight) .hljs-built_in,:is(#content,#editor-highlight) .hljs-builtin-name{color:var(--syn-builtin)}
+:is(#content,#editor-highlight) .hljs-title.function_,:is(#content,#editor-highlight) .hljs-title.function{color:var(--syn-function)}
+:is(#content,#editor-highlight) .hljs-title.class_,:is(#content,#editor-highlight) .hljs-title.class,:is(#content,#editor-highlight) .hljs-type{color:var(--syn-class)}
+:is(#content,#editor-highlight) .hljs-meta{color:var(--syn-decorator)}
+:is(#content,#editor-highlight) .hljs-operator{color:var(--syn-operator)}
+#editor-stack{position:relative;flex:1 1 auto;min-width:0;height:100%}
+#editor-stack #editor{position:relative;width:100%;height:100%;background:transparent;color:transparent;caret-color:var(--fg)}
+#editor-highlight{position:absolute;inset:0;margin:0;padding:10px 14px;box-sizing:border-box;overflow:hidden;pointer-events:none;white-space:pre;tab-size:4;font:13px/1.5 ui-monospace,Menlo,Consolas,monospace;color:var(--fg);background:var(--bg)}
+#editor-toolbar{flex:0 0 auto;display:flex;align-items:center;gap:12px;padding:4px 12px;border-bottom:1px solid var(--border-soft);background:var(--header);color:var(--sub);font-size:12px}
+#editor-toolbar .editor-option{display:inline-flex;align-items:center;gap:4px;cursor:pointer;user-select:none}
+#editor-wrap{flex:1 1 auto;display:flex;min-height:0;overflow:hidden}
+#editor-wrap #editor{flex:1 1 auto;min-width:0;height:100%;min-height:0}
+#editor-gutter{flex:0 0 auto;height:100%;overflow:hidden;box-sizing:border-box;margin:0;padding:10px 10px 10px 14px;text-align:right;white-space:pre;color:var(--muted);background:var(--bg);border-right:1px solid var(--border-soft);user-select:none;font:13px/1.5 ui-monospace,Menlo,Consolas,monospace;tab-size:4}
+#editor-gutter[hidden]{display:none}
 #save-btn{background:var(--accent);border-color:var(--accent);color:#fff}
 #save-btn.hidden{display:none}
 #save-status{font-size:12px;color:var(--sub);white-space:nowrap}
@@ -273,6 +292,11 @@ if (THEME === "auto") systemDark.addEventListener("change", applyTheme);
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+// 扩展名对应的 highlight.js 语言；hljs 不支持或未加载时返回 null（按纯文本显示）
+function highlightLanguage(extension) {
+  const name = DocDeskKeyboardShortcuts.languageFor(extension);
+  return name && window.hljs && window.hljs.getLanguage(name) ? name : null;
+}
 const fmtSize = (n) => {
   if (n == null) return "";
   const u = ["B", "KB", "MB", "GB"]; let i = 0, v = n;
@@ -460,6 +484,12 @@ function renderContentStatus(file, text) {
     }
     return item;
   }));
+  if (edit && file && edit.path === file.path && edit.cursor && canEdit()) {
+    const cursor = document.createElement("span");
+    cursor.id = "cursor-status";
+    cursor.textContent = cursorLabel(edit.cursor);
+    bar.appendChild(cursor);
+  }
 }
 
 async function confirmDeletedSave(path) {
@@ -1836,6 +1866,14 @@ async function saveFile() {
 }
 $("save-btn").onclick = () => saveFile();
 
+// 行号复选框按文件记忆（只在本次运行内有效），默认值见 DocDeskKeyboardShortcuts.lineNumbersByDefault
+const lineNumberMemory = DocDeskKeyboardShortcuts.createLineNumberMemory();
+const editHistories = new Map();
+function lineNumbersOn(file) {
+  return lineNumberMemory.get(file.path, extOf(file.name));
+}
+function cursorLabel(pos) { return "[" + pos.line + ", " + pos.column + "]"; }
+
 function renderViewer() {
   const body = $("body");
   body.textContent = "";
@@ -1901,8 +1939,8 @@ function renderViewer() {
     return;
   }
 
-  // 可编辑的源码视图（UI 应用中）：未保存的草稿在切换视图时保留
-  if (kind && canEdit()) {
+  // 可编辑源码（UI 应用中）：所有文本文件，md/html 的源码视图也在此。未保存的草稿在切换视图时保留。
+  if (canEdit()) {
     const same = edit && edit.path === f.path;
     const ta = document.createElement("textarea");
     ta.id = "editor";
@@ -1914,17 +1952,124 @@ function renderViewer() {
       dirty: same ? edit.dirty : false,
       encoding: same ? edit.encoding : (encodingInfo(f) || { name: "UTF-8", bom: false }),
       lineEnding: same ? edit.lineEnding : (lineEndingInfo(f) || { name: "LF" }),
+      cursor: same ? edit.cursor : null,
     };
-    ta.oninput = () => { edit.text = ta.value; edit.dirty = true; renderSaveBar(); renderContentStatus(f, ta.value); };
+    if (!same || !editHistories.has(f.path)) {
+      editHistories.set(f.path, DocDeskKeyboardShortcuts.createUndoHistory({ text: ta.value, start: 0, end: 0 }));
+      ta.setSelectionRange(0, 0);
+    }
+    const history = editHistories.get(f.path);
+
+    const toolbar = document.createElement("div");
+    toolbar.id = "editor-toolbar";
+    const option = document.createElement("label");
+    option.className = "editor-option";
+    const lineBox = document.createElement("input");
+    lineBox.type = "checkbox";
+    lineBox.id = "line-numbers";
+    lineBox.checked = lineNumbersOn(f);
+    option.append(lineBox, document.createTextNode(" " + T("editor.lineNumbers")));
+    toolbar.appendChild(option);
+
+    const wrap = document.createElement("div");
+    wrap.id = "editor-wrap";
+    // 语法高亮叠加层：位于 textarea 下方，文字透明的 textarea 叠在其上，二者滚动同步
+    const stack = document.createElement("div");
+    stack.id = "editor-stack";
+    const overlay = document.createElement("pre");
+    overlay.id = "editor-highlight";
+    overlay.setAttribute("aria-hidden", "true");
+    stack.append(overlay, ta);
+    const language = highlightLanguage(extOf(f.name));
+    const HIGHLIGHT_LIMIT = 300000;
+    const paintHighlight = () => {
+      const value = ta.value;
+      const html = language && value.length <= HIGHLIGHT_LIMIT
+        ? hljs.highlight(value, { language, ignoreIllegals: true }).value
+        : esc(value);
+      overlay.innerHTML = html + "\n";
+      overlay.scrollTop = ta.scrollTop;
+      overlay.scrollLeft = ta.scrollLeft;
+    };
+    const gutter = document.createElement("div");
+    gutter.id = "editor-gutter";
+    gutter.hidden = !lineBox.checked;
+    let gutterLines = -1;
+    const paintGutter = () => {
+      paintHighlight();
+      const n = DocDeskKeyboardShortcuts.lineCount(ta.value);
+      if (n !== gutterLines) {
+        gutterLines = n;
+        gutter.textContent = Array.from({ length: n }, (_, i) => String(i + 1)).join("\n");
+      }
+      gutter.scrollTop = ta.scrollTop;
+    };
+    lineBox.onchange = () => {
+      lineNumberMemory.set(f.path, lineBox.checked);
+      gutter.hidden = !lineBox.checked;
+      paintGutter();
+    };
+
+    // 光标位置只更新状态栏里的 [行, 列]；文本变化时整体刷新状态栏（行数、字数等）
+    const refreshCursor = () => {
+      edit.cursor = DocDeskKeyboardShortcuts.cursorPosition(ta.value, ta.selectionStart);
+      const el = document.getElementById("cursor-status");
+      if (el) el.textContent = cursorLabel(edit.cursor);
+      else renderContentStatus(f, ta.value);
+    };
+    const refreshStatus = () => {
+      edit.cursor = DocDeskKeyboardShortcuts.cursorPosition(ta.value, ta.selectionStart);
+      renderContentStatus(f, ta.value);
+    };
+    const applyHistory = (kind) => {
+      const snap = kind === "undo" ? history.undo() : history.redo();
+      if (!snap) return;
+      ta.value = snap.text;
+      ta.setSelectionRange(snap.start, snap.end);
+      edit.text = snap.text;
+      edit.dirty = snap.text !== DATA.files[f.path];
+      renderSaveBar();
+      paintGutter();
+      refreshStatus();
+    };
+
+    ta.oninput = (e) => {
+      edit.text = ta.value;
+      edit.dirty = true;
+      renderSaveBar();
+      history.commit(
+        { text: ta.value, start: ta.selectionStart, end: ta.selectionEnd },
+        { coalesce: e.inputType === "insertText" },
+      );
+      paintGutter();
+      refreshStatus();
+    };
+    ta.addEventListener("beforeinput", (e) => {
+      if (e.inputType === "historyUndo") { e.preventDefault(); applyHistory("undo"); }
+      else if (e.inputType === "historyRedo") { e.preventDefault(); applyHistory("redo"); }
+    });
+    ta.onscroll = () => {
+      gutter.scrollTop = ta.scrollTop;
+      overlay.scrollTop = ta.scrollTop;
+      overlay.scrollLeft = ta.scrollLeft;
+    };
+    ["keyup", "mouseup", "select"].forEach((type) => ta.addEventListener(type, refreshCursor));
     ta.oncopy = (e) => { DocDeskKeyboardShortcuts.copyEditorSelection(e, ta); };
     ta.onpaste = (e) => {
       DocDeskKeyboardShortcuts.pasteIntoEditor(e, ta, () => ta.dispatchEvent(new Event("input", { bubbles: true })));
     };
     ta.onkeydown = (e) => {
-      if (DocDeskKeyboardShortcuts.selectAllEditor(e, navigator.platform || navigator.userAgent, ta)) return;
+      const platform = navigator.platform || navigator.userAgent;
+      const hist = DocDeskKeyboardShortcuts.historyAction(e, platform);
+      if (hist) { e.preventDefault(); applyHistory(hist); return; }
+      if (DocDeskKeyboardShortcuts.selectAllEditor(e, platform, ta)) return;
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") { e.preventDefault(); saveFile(); }
     };
-    body.appendChild(ta);
+
+    wrap.append(gutter, stack);
+    body.append(toolbar, wrap);
+    paintGutter();
+    refreshStatus();
     renderSaveBar();
     return;
   }
@@ -1945,6 +2090,11 @@ function renderViewer() {
   } else if (extension === "yaml" || extension === "yml") {
     pre.classList.add("yaml-source");
     pre.innerHTML = highlightTokenSource(tokenizeYaml(text));
+  } else if (highlightLanguage(extension)) {
+    const html = hljs.highlight(text, { language: highlightLanguage(extension), ignoreIllegals: true }).value;
+    pre.innerHTML = DocDeskKeyboardShortcuts.splitHighlightedHtml(html)
+      .map((line, i, all) => '<span class="ln">' + (i + 1) + "</span>" + line + (i < all.length - 1 ? "\n" : ""))
+      .join("");
   } else {
     const lines = text.split("\n");
     const frag = document.createDocumentFragment();

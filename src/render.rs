@@ -13,9 +13,13 @@ const MERMAID_JS: &str = include_str!("../assets/mermaid.min.js");
 const MERMAID_PLACEHOLDER: &str = "<!--__MERMAID__-->";
 const DATA_PLACEHOLDER: &str = "/*__DATA__*/null";
 const KEYBOARD_SHORTCUTS_PLACEHOLDER: &str = "/*__KEYBOARD_SHORTCUTS__*/";
+/// Highlight.js 语法高亮（BSD-3-Clause，见 assets/highlight.LICENSE），只含支持的语言
+const HIGHLIGHT_JS: &str = include_str!("../assets/highlight.bundle.min.js");
+const HIGHLIGHT_PLACEHOLDER: &str = "<!--__HIGHLIGHT__-->";
 
 fn embed_keyboard_shortcuts(html: &str) -> String {
     html.replacen(KEYBOARD_SHORTCUTS_PLACEHOLDER, KEYBOARD_SHORTCUTS_JS, 1)
+        .replacen(HIGHLIGHT_PLACEHOLDER, &format!("<script>{HIGHLIGHT_JS}</script>"), 1)
 }
 
 /// 把 JSON 安全地嵌入 <script>：防止 </script>、<!-- 以及行分隔符破坏解析
