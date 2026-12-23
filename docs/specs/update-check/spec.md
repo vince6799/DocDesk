@@ -31,21 +31,21 @@ Not in scope：
 
 #### BHV-update-check-001: 启动时经重定向端点检查更新
 
-- Status: planned
+- Status: active
 - Given: 图形应用启动，且缓存中没有 24 小时内的检查结果
 - When: 启动时的更新检查执行
 - Then: 请求发往 `github.com/vince6799/DocDesk/releases/latest`（返回 302），最新版本与发布页地址从 `Location` 解析；期间不请求 `api.github.com`
 
 #### BHV-update-check-002: 24 小时内的检查结果被复用
 
-- Status: planned
+- Status: active
 - Given: 缓存记录的上次检查时间距现在不足 24 小时
 - When: 非强制的检查被触发
 - Then: 不发起网络请求，返回缓存中的检查结果
 
 #### BHV-update-check-003: 强制检查绕过 24 小时节流
 
-- Status: planned
+- Status: active
 - Given: 用户从托盘菜单触发检查更新
 - When: 强制检查执行
 - Then: 即使缓存中已有 24 小时内的结果，也重新发起网络请求并刷新缓存
@@ -56,28 +56,28 @@ Not in scope：
 
 #### BHV-update-check-004: 高于当前版本的稳定版被提示
 
-- Status: planned
+- Status: active
 - Given: 解析出的最新版本（如 0.2.0）高于当前版本（如 0.1.17），且不是 pre-release
 - When: 检查完成
 - Then: 结果为"有更新"，包含版本号与形如 `releases/tag/v0.2.0` 且属于 `vince6799/DocDesk` 仓库的发布页地址
 
 #### BHV-update-check-005: 当前或更低版本不提示
 
-- Status: planned
+- Status: active
 - Given: 解析出的最新版本不高于当前版本
 - When: 检查完成
 - Then: 结果为"已是最新"，不出现更新提示
 
 #### BHV-update-check-006: pre-release 版本被忽略
 
-- Status: planned
+- Status: active
 - Given: 从 `Location` 解析出的 tag 带预发布后缀（如 `v1.0.0-rc.1`）
 - When: 检查运行
 - Then: 检查以错误结束并记录忽略原因；不显示更新提示
 
 #### BHV-update-check-007: 归属校验拒绝非本仓库发布页
 
-- Status: planned
+- Status: active
 - Given: 解析得到的发布页地址不指向 `github.com/vince6799/DocDesk/releases/tag/`
 - When: 检查运行
 - Then: 该结果被拒绝并记录日志，不提示更新
@@ -88,7 +88,7 @@ Not in scope：
 
 #### BHV-update-check-008: 检查失败被记录且不影响应用
 
-- Status: planned
+- Status: active
 - Given: 网络不可用、端点返回非 302，或 `Location` 无法解析
 - When: 检查失败
 - Then: 日志记录失败阶段与详情（含限流相关响应头）；不显示更新提示，应用其余功能不受影响

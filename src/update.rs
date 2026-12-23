@@ -438,6 +438,7 @@ mod tests {
         );
     }
 
+    // BHV-update-check-001
     #[test]
     fn bhv_update_check_001_startup_check_resolves_via_redirect() {
         // Given 无 24 小时内缓存；When 启动检查执行；Then 请求发往 /releases/latest，结果从 Location 解析
@@ -454,6 +455,7 @@ mod tests {
         assert!(recv(&rx).starts_with("GET /releases/latest "));
     }
 
+    // BHV-update-check-002
     #[test]
     fn bhv_update_check_002_cached_result_reused_within_24h() {
         // Given 缓存检查时间不足 24 小时；When 非强制检查触发；Then 不发网络请求，返回缓存结果
@@ -467,6 +469,7 @@ mod tests {
         assert_no_request(&rx);
     }
 
+    // BHV-update-check-003
     #[test]
     fn bhv_update_check_003_forced_check_bypasses_throttle() {
         // Given 用户触发强制检查；When 检查执行；Then 即使有新鲜缓存也重新请求并刷新缓存
@@ -481,6 +484,7 @@ mod tests {
         assert_eq!(read_cache(&path).latest_version.as_deref(), Some("0.2.1"));
     }
 
+    // BHV-update-check-004
     #[test]
     fn bhv_update_check_004_newer_stable_version_is_available() {
         // Given 解析出的版本高于当前版本且非 pre-release；When 检查完成；Then 结果含版本号与本仓库发布页地址
@@ -496,6 +500,7 @@ mod tests {
         recv(&rx);
     }
 
+    // BHV-update-check-005
     #[test]
     fn bhv_update_check_005_same_or_older_version_is_up_to_date() {
         // Given 解析出的版本不高于当前版本；When 检查完成；Then 结果为"已是最新"
@@ -510,6 +515,7 @@ mod tests {
         }
     }
 
+    // BHV-update-check-006
     #[test]
     fn bhv_update_check_006_pre_release_tag_is_ignored() {
         // Given 解析出的 tag 带预发布后缀；When 检查运行；Then 检查以错误结束，不提示更新
@@ -520,6 +526,7 @@ mod tests {
         recv(&rx);
     }
 
+    // BHV-update-check-007
     #[test]
     fn bhv_update_check_007_foreign_release_page_is_rejected() {
         // Given 发布页地址不指向本仓库 releases/tag/；When 检查运行；Then 结果被拒绝并记录日志
@@ -540,6 +547,7 @@ mod tests {
         }
     }
 
+    // BHV-update-check-008
     #[test]
     fn bhv_update_check_008_failure_is_reported_without_update() {
         // Given 端点返回非 302 或 Location 缺失；When 检查失败；Then 记录日志并返回错误，不提示更新
