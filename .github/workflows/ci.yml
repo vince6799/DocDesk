@@ -1,14 +1,14 @@
 name: CI
 
 on:
-  # 推送只在 develop 上运行；main 只接收发布 PR，推送到 main 时不再重复运行 CI
+  # Push runs only on develop; main only receives release PRs, so pushes to main do not run CI again
   push:
     branches: ["develop"]
-  # 开发 PR 指向 develop；发布 PR（develop → main）仍在合并前检查一次
+  # Development PRs target develop; release PRs (develop → main) are still checked once before merge
   pull_request:
     branches: ["develop", "main"]
 
-# 同一分支/PR 连续提交时，自动取消未完成的旧任务，避免占用并发名额
+# On repeated pushes to the same branch/PR, cancel unfinished older runs to free concurrency slots
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -17,7 +17,7 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  # 1. 静态检查（仅在最快的 Linux 上跑一次即可）
+  # 1. Static checks (run once, on the fastest Linux runner)
   lint:
     name: Clippy
     runs-on: ubuntu-latest
@@ -40,7 +40,7 @@ jobs:
       - name: Run Clippy
         run: cargo clippy --all-targets --locked -- -D warnings
 
-  # 2. 三端跨平台编译与单元测试
+  # 2. Cross-platform build and unit tests on three OSes
   test:
     name: Test (${{ matrix.os }})
     strategy:
