@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.1.18](https://github.com/vince6799/DocDesk/compare/v0.1.17...v0.1.18) (2026-12-23)
+
+
+### 🐛 问题修复 / Bug Fixes
+
+* check updates via releases/latest redirect, not the REST API ([7d06d40](https://github.com/vince6799/DocDesk/commit/7d06d40df90a5830b240d2d5c3abfb4790a1a11a))
+* check updates via releases/latest redirect, not the REST API ([#66](https://github.com/vince6799/DocDesk/issues/66)) ([5572c12](https://github.com/vince6799/DocDesk/commit/5572c1261473c99441aee3c630739b079df062bd))
+
+
+### 📝 规格 / Specs
+
+* add update-check capability spec ([#69](https://github.com/vince6799/DocDesk/issues/69)) ([427f017](https://github.com/vince6799/DocDesk/commit/427f017c79975feaca4a7b080a08474636a6b8d6))
+
+
+### 📦 构建 / Build
+
+* activate update-check behaviours with BHV-cited tests ([#70](https://github.com/vince6799/DocDesk/issues/70)) ([4fcc27a](https://github.com/vince6799/DocDesk/commit/4fcc27ad3207efef4375529411898811d8e0b896))
+
 ## [0.1.17](https://github.com/vince6799/DocDesk/compare/v0.1.16...v0.1.17) (2026-12-23)
 
 
