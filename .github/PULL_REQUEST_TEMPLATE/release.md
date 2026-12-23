@@ -1,17 +1,17 @@
-## 发布内容
+## Release content
 
-<!-- 本次从 develop 发布的主要功能与修复，并列出对应的 PR 编号。 -->
+<!-- Main features and fixes released from develop, with their PR numbers. -->
 
-## 变更类型
+## Kind of change
 
 release
 
-## 发布前确认
+## Before release
 
-- [ ] develop 上的 CI 已通过
-- [ ] 合并时选择 **Create a merge commit**（不要 squash 或 rebase），让 develop 的原始提交保留在 main 上；PR 标题仍使用 conventional 格式（如 `feat: ...`），release-please 需要它生成更新日志
-- [ ] 合并后，release-please 会生成发布 PR，合并该 PR 后才会创建标签并构建安装包
+- [ ] CI on develop has passed
+- [ ] Choose **Create a merge commit** (not squash or rebase) so develop's original commits stay on main. The PR title still uses the conventional format (e.g. `feat: ...`), which release-please needs for the changelog
+- [ ] After the merge, release-please opens a release PR; the tag and installers are created only when that PR is merged
 
-## 风险与注意事项
+## Risks and notes
 
-<!-- 迁移、配置变化、需要在 GUI 中验证的场景等；没有则写「无」。 -->
+<!-- Migrations, configuration changes, scenarios to check in the GUI; write "None" if there are none. -->
