@@ -59,7 +59,9 @@ packaging/macos/make-app.sh target/release/docdesk dist 0.1.15 # x-release-pleas
 
 ### Rebuild release installers
 
-After a release is published, the `release-please` workflow builds the installers for the new tag. If that build fails or is cancelled, re-running the workflow does not rebuild them, because the release already exists. Trigger the `release` workflow with the tag instead; it builds every platform and uploads the installers to the existing release, replacing files with the same names:
+After a release is published, the `release-please` workflow builds the installers for the new tag. If that build fails or is cancelled, re-run the `release-please` workflow from the Actions tab with **Re-run all jobs**; it finds the tag on the pushed commit and builds the installers again. **Re-run failed jobs** does not rebuild them, because it reuses the result of the first attempt.
+
+To rebuild the installers of an older release, trigger the `release` workflow with the tag; it builds every platform and uploads the installers to the existing release, replacing files with the same names:
 
 ```bash
 gh workflow run release.yml -f tag=v0.1.18
