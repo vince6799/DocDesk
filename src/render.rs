@@ -13,6 +13,9 @@ const MERMAID_JS: &str = include_str!("../assets/mermaid.min.js");
 const MERMAID_PLACEHOLDER: &str = "<!--__MERMAID__-->";
 const DATA_PLACEHOLDER: &str = "/*__DATA__*/null";
 const KEYBOARD_SHORTCUTS_PLACEHOLDER: &str = "/*__KEYBOARD_SHORTCUTS__*/";
+/// Highlight.js 语法高亮（BSD-3-Clause，见 assets/highlight.LICENSE），只含支持的语言
+const HIGHLIGHT_JS: &str = include_str!("../assets/highlight.bundle.min.js");
+const HIGHLIGHT_PLACEHOLDER: &str = "<!--__HIGHLIGHT__-->";
 
 fn embed_keyboard_shortcuts(html: &str) -> String {
     html.replacen(KEYBOARD_SHORTCUTS_PLACEHOLDER, KEYBOARD_SHORTCUTS_JS, 1)
@@ -67,6 +70,32 @@ fn page_json(
     to_script_json(&data)
 }
 
+/// 文档中是否有需要语法高亮的代码文件（可编辑文本中排除标记语言与纯文本）。
+/// 对应 ADR-document-viewer-00003：只有这时才内嵌 Highlight.js。
+pub(crate) fn needs_highlight<'a>(paths: impl IntoIterator<Item = &'a str>) -> bool {
+    const NON_CODE: &[&str] = &[
+        "md", "markdown", "htm", "html", "xml", "txt", "text", "log", "csv", "tsv",
+    ];
+    paths.into_iter().any(|p| {
+        std::path::Path::new(p)
+            .extension()
+            .map(|e| e.to_string_lossy().to_ascii_lowercase())
+            .is_some_and(|ext| {
+                crate::config::TEXT_EXTENSIONS.contains(&ext.as_str())
+                    && !NON_CODE.contains(&ext.as_str())
+            })
+    })
+}
+
+/// 页面中的 Highlight.js 脚本标签；不需要时为空
+fn highlight_tag(needed: bool) -> String {
+    if needed {
+        format!("<script>{HIGHLIGHT_JS}</script>")
+    } else {
+        String::new()
+    }
+}
+
 /// 页面中的 Mermaid 脚本标签：只有文档里真的有 mermaid 代码块时才需要
 fn mermaid_tag(needed: bool) -> String {
     if needed {
@@ -96,6 +125,8 @@ pub fn write_html(cfg: &Config, snap: &Snapshot, generated: &str) -> Result<()> 
             .any(|l| l.trim_start().starts_with("```mermaid"))
     });
     html = html.replacen(MERMAID_PLACEHOLDER, &mermaid_tag(needs_mermaid), 1);
+    let needs_highlight = needs_highlight(snap.files.keys().map(String::as_str));
+    html = html.replacen(HIGHLIGHT_PLACEHOLDER, &highlight_tag(needs_highlight), 1);
 
     ensure_output_dir(cfg)?;
     let tmp = cfg.output.with_extension("html.tmp");
@@ -126,6 +157,7 @@ pub fn app_html(cfg: &Config, generated: &str) -> Result<String> {
     )?;
     let html = TEMPLATE.replacen(DATA_PLACEHOLDER, &json, 1);
     let html = embed_keyboard_shortcuts(&html);
+    let html = html.replacen(HIGHLIGHT_PLACEHOLDER, &highlight_tag(true), 1);
     Ok(html.replacen(
         MERMAID_PLACEHOLDER,
         "<script src=\"doc-reader://localhost/mermaid.js\"></script>",
@@ -195,3 +227,7 @@ mod tests {
         assert!(html.contains("DocDeskKeyboardShortcuts"));
     }
 }
+
+#[cfg(test)]
+#[path = "render/tests.rs"]
+mod document_viewer_tests;

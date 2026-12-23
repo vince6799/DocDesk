@@ -268,7 +268,9 @@ fn write_document_with_policy(
         .rsplit_once('.')
         .map(|(_, e)| e.to_ascii_lowercase())
         .unwrap_or_default();
-    if (!encoding_only && !EDITABLE.contains(&ext.as_str())) || !ext_matches(extensions, &name) {
+    let text_ok =
+        EDITABLE.contains(&ext.as_str()) || crate::config::TEXT_EXTENSIONS.contains(&ext.as_str());
+    if (!encoding_only && !text_ok) || !ext_matches(extensions, &name) {
         return Err(loc_err(lang, "save.err.unsupportedType"));
     }
     if !matches!(line_ending, "LF" | "CRLF" | "CR" | "Mixed") {
@@ -668,7 +670,7 @@ mod tests {
         assert!(write_document(&roots, &exts, "docs/../x.md", "bad").is_err());
         assert!(write_document(&roots, &exts, "docs/sub/../../x.md", "bad").is_err());
         assert!(write_document(&roots, &exts, "other/a.md", "bad").is_err());
-        assert!(write_document(&roots, &exts, "docs/c.txt", "bad").is_err());
+        assert!(write_document(&roots, &exts, "docs/c.bin", "bad").is_err());
         assert!(write_document(&roots, &exts, "docs/missing.md", "bad").is_err());
         assert_eq!(
             fs::read_to_string(roots[0].path.join("c.txt")).unwrap(),
@@ -984,3 +986,7 @@ mod error_log_tests {
         assert!(!log_message(&zh).contains("无法"));
     }
 }
+
+#[cfg(test)]
+#[path = "save/tests.rs"]
+mod document_viewer_tests;

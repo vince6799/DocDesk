@@ -1,15 +1,15 @@
-## 热修复内容
+## Hotfix content
 
-<!-- 问题现象、影响范围、修复方式。 -->
+<!-- Symptom, impact and fix. -->
 
-## 对应 develop
+## Matching develop
 
-- [ ] 同一修复已合并或将合并到 develop，避免下一次发布丢失
+- [ ] The same fix is merged or will be merged into develop, so the next release does not lose it
 
-## 验证
+## Verification
 
-<!-- 复现步骤与验证结果。 -->
+<!-- Reproduction steps and results. -->
 
-## 风险与注意事项
+## Risks and notes
 
-<!-- 没有则写「无」。 -->
+<!-- Write "None" if there are none. -->

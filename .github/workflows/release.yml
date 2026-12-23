@@ -6,14 +6,14 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "要构建并发布的标签（如 v0.1.12）；留空则使用当前分支"
+        description: "Tag to build and release (e.g. v0.1.12); leave empty to use the current branch"
         type: string
         required: false
         default: ""
   workflow_call:
     inputs:
       tag:
-        description: "由 release-please 传入的标签（如 v0.1.12）"
+        description: "Tag passed in by release-please (e.g. v0.1.12)"
         type: string
         required: false
         default: ""
@@ -51,7 +51,7 @@ jobs:
         with:
           targets: ${{ matrix.target }}
 
-      # Linux：tao/wry 依赖 GTK3 与 WebKitGTK 4.1
+      # Linux: tao/wry depend on GTK3 and WebKitGTK 4.1
       - name: Install Linux system deps
         if: runner.os == 'Linux'
         run: |
@@ -111,20 +111,20 @@ jobs:
         working-directory: artifacts
         run: sha256sum * > SHA256SUMS.txt
 
-      # 标签推送：创建 Release 并上传安装包
+      # Tag push: create the Release and upload the installers
       - uses: softprops/action-gh-release@v2
         if: startsWith(github.ref, 'refs/tags/')
         with:
           files: artifacts/*
           generate_release_notes: true
           body: |
-            ### 📥 下载与校验说明
-            - **macOS 用户**：Apple Silicon 芯片（M1/M2/M3/M4）请下载 `DocDesk-macos-arm64.app.zip`，Intel 芯片请下载 `DocDesk-macos-x86_64.app.zip`。
-            - **完整性校验**：下载安装包与 `SHA256SUMS.txt` 至同一目录后，运行 `sha256sum -c SHA256SUMS.txt` 验证文件完整性。
+            ### 📥 Download and verification
+            - **macOS**: Apple Silicon (M1/M2/M3/M4) users download `DocDesk-macos-arm64.app.zip`; Intel users download `DocDesk-macos-x86_64.app.zip`.
+            - **Integrity check**: put the installer and `SHA256SUMS.txt` in the same directory, then run `sha256sum -c SHA256SUMS.txt`.
 
             ---
 
-      # release-please 已创建 Release（含更新日志）：只上传安装包，不改写说明
+      # release-please already created the Release (with the changelog): upload the installers only; do not rewrite the notes
       - name: Upload packages to existing release
         if: (inputs.tag || '') != ''
         env:

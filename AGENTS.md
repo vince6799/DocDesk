@@ -53,7 +53,9 @@ by a repository ruleset.
 - When every step of the task is merged into the task base, open one pull request from the task base to `develop`. Its
   title starts with a conventional commit type (`feat:`, `fix:`, `docs:`, `spec:`, `build:`, `ci:`, `test:`,
   `chore:`), because the release notes are generated from these titles.
-- Merge pull requests with squash or rebase only; the history stays linear.
+- Merge pull requests into `develop` with squash or rebase only; its history stays linear.
+- Merge pull requests into `main` with a merge commit only (`Create a merge commit`), never squash or rebase, so the
+  commits of `develop` keep their original hashes and `main` and `develop` stay mergeable.
 - Agents running in parallel never share a task base; each agent uses its own.
 - Commit, push and open a pull request only when the user asks for it, and the user decides when each pull request
   merges.
@@ -92,6 +94,9 @@ by a repository ruleset.
 13. Keep documents out of the repository root: apart from `AGENTS.md`, `README.md` and `LICENSE`, ADRs, specs and other
     Markdown documents go under `docs/`. This rule does not govern where code and tests live, nor the Markdown that
     tools keep in their own folders, such as `.dd-dev/` and the skill folders. ([why][r13])
+14. A commit whose changes an AI model wrote or drove carries the trailer
+    `Co-Authored-By: <model name> <email>`; a model without its own email uses the
+    repository owner's account email. ([why][r14])
 
 [r1]: https://github.com/pigfoot/decision-driven-development/blob/v0.0.2/src/init/process-adrs/shared-00001-when-a-choice-needs-an-adr.md
 [r2]: https://github.com/pigfoot/decision-driven-development/blob/v0.0.2/src/init/process-adrs/shared-00002-madr-full-template.md
@@ -106,3 +111,4 @@ by a repository ruleset.
 [r11]: https://github.com/pigfoot/decision-driven-development/blob/v0.0.2/src/init/process-adrs/shared-00011-agent-proposals-need-a-person-to-decide.md
 [r12]: https://github.com/pigfoot/decision-driven-development/blob/v0.0.2/src/init/process-adrs/shared-00012-agents-md-only-instruction-file.md
 [r13]: https://github.com/pigfoot/decision-driven-development/blob/v0.0.2/src/init/process-adrs/shared-00013-documents-under-docs.md
+[r14]: docs/adrs/shared-00005-commit-co-author-trailer.md
