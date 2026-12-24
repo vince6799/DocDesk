@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.20](https://github.com/vince6799/DocDesk/compare/v0.1.19...v0.1.20) (2026-12-24)
+
+
+### 🐛 问题修复 / Bug Fixes
+
+* let native paste handle the editor paste shortcut ([#79](https://github.com/vince6799/DocDesk/issues/79)) ([#80](https://github.com/vince6799/DocDesk/issues/80)) ([fb0919f](https://github.com/vince6799/DocDesk/commit/fb0919fb28f7c75b24bb7a035620fe27150fe4ff))
+* paste editor content natively and improve CI/release workflows ([880bed7](https://github.com/vince6799/DocDesk/commit/880bed7d5b8723cfef177a3e99f341817130ffc9))
+
 ## [0.1.19](https://github.com/vince6799/DocDesk/compare/v0.1.18...v0.1.19) (2026-12-23)
 
 
