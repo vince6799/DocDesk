@@ -35,8 +35,9 @@ jobs:
           - os: windows-latest
             target: x86_64-pc-windows-msvc
             name: windows-x86_64
-          # 改用排队更少的 macos-15 (ARM64)，并一次性安装双架构目标
-          - os: macos-15
+          # Build on the Intel macOS pool (the ARM64 pool queues for 5-10 minutes):
+          # x86_64 is native, arm64 is cross-compiled with the universal Apple SDK.
+          - os: macos-15-intel
             target: aarch64-apple-darwin,x86_64-apple-darwin
             name: macos-universal
     runs-on: ${{ matrix.os }}
@@ -49,7 +50,7 @@ jobs:
         with:
           targets: ${{ matrix.target }}
 
-      # 缓存 Rust 编译依赖，大幅缩短 macOS 双架构交叉编译耗时
+      # Cache Rust build dependencies to shorten the macOS dual-target compile
       - uses: Swatinem/rust-cache@v2
         with:
           cache-on-failure: false
@@ -63,17 +64,36 @@ jobs:
           sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev \
             libayatana-appindicator3-dev librsvg2-dev
 
-      # 非 macOS 单目标编译
+      # Single-target build for Linux / Windows
       - name: Build (Linux / Windows)
         if: runner.os != 'macOS'
         run: cargo build --release --locked --bins --target ${{ matrix.target }}
 
-      # macOS 单机交叉编译 arm64 和 x86_64 两个目标
+      # macOS builds both targets on one runner: x86_64 native, arm64 cross-compiled
       - name: Build (macOS arm64 & x86_64)
         if: runner.os == 'macOS'
         run: |
           cargo build --release --locked --bins --target aarch64-apple-darwin
           cargo build --release --locked --bins --target x86_64-apple-darwin
+
+      # The arm64 binary is cross-compiled and cannot be executed on the Intel runner,
+      # so assert its architecture instead of trusting the build.
+      - name: Verify binary architectures (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          for entry in "aarch64-apple-darwin:arm64" "x86_64-apple-darwin:x86_64"; do
+            target="${entry%%:*}"
+            want="${entry##*:}"
+            for bin in docdesk docdesk-cli; do
+              path="target/${target}/release/${bin}"
+              got="$(lipo -archs "$path")"
+              echo "${path}: ${got}"
+              if [ "${got}" != "${want}" ]; then
+                echo "error: ${path} is ${got}, expected ${want}" >&2
+                exit 1
+              fi
+            done
+          done
 
       - name: Package (Linux)
         if: runner.os == 'Linux'
@@ -85,7 +105,7 @@ jobs:
           cp docdesk.example.toml README.md README.zh-CN.md README.zh-TW.md README.ja.md "$dist/"
           tar -czf "DocDesk-${{ matrix.name }}.tar.gz" -C dist "DocDesk-${{ matrix.name }}"
 
-      # 分别为 arm64 和 x86_64 打包 tar.gz 与 .app.zip，保持产物名称与原版完全一致
+      # Package tar.gz and .app.zip for arm64 and x86_64 separately, keeping the original artifact names
       - name: Package (macOS)
         if: runner.os == 'macOS'
         run: |
