@@ -7,7 +7,8 @@ require("../src/keyboard_shortcuts.js");
 const shortcuts = require("../src/keyboard_shortcuts.js");
 const template = fs.readFileSync(path.join(__dirname, "../src/template.html"), "utf8");
 const editorKeydown = template.match(/ta\.onkeydown = \(e\) => \{([\s\S]*?)\n    \};/)?.[1] || "";
-// BHV-004 paste wiring lives in the document-level keydown listener for the editor.
+// BHV-004 粘贴接线在编辑器的 `ta.onpaste` 上；keydown 只处理复制。
+const editorPasteListener = template.match(/ta\.onpaste = \(e\) => \{[\s\S]*?\n    \};/)?.[0] || "";
 const editorClipboardListener = template.match(/document\.addEventListener\("keydown", \(event\) => \{\n  const editor = event\.target;[\s\S]*?\n\}\);/)?.[0] || "";
 
 function loadEditorClipboardHandler() {
@@ -53,47 +54,24 @@ test("BHV-document-viewer-003: wires editor copy shortcuts through the clipboard
   assert.match(template, /writeText:\s*copyText/);
 });
 
-test("BHV-document-viewer-004: routes the editor paste shortcut through clipboard read", async () => {
+test("BHV-document-viewer-004: does not intercept the paste shortcut in keydown", () => {
   const event = keyEvent("v", { metaKey: true });
-  const editor = {
-    value: "before after",
-    selectionStart: 7,
-    selectionEnd: 7,
-    setRangeText(text, start, end, mode) {
-      this.value = this.value.slice(0, start) + text + this.value.slice(end);
-      this.selectionStart = this.selectionEnd = mode === "end" ? start + text.length : end;
-    },
-  };
-  let inputUpdated = false;
-
-  const handled = handleEditorClipboardShortcut(event, "MacIntel", editor, {
-    readText() { return Promise.resolve("pasted"); },
-  }, () => { inputUpdated = true; });
-
-  assert.equal(handled, true);
-  assert.equal(event.defaultPrevented, true);
-  await new Promise((resolve) => setTimeout(resolve, 0));
-  assert.equal(editor.value, "before pastedafter");
-  assert.equal(inputUpdated, true);
-});
-
-test("BHV-document-viewer-004: tries native paste before asynchronous clipboard read", () => {
-  const event = keyEvent("v", { ctrlKey: true });
   const editor = { value: "before after", selectionStart: 7, selectionEnd: 7 };
-  const calls = [];
 
-  const handled = handleEditorClipboardShortcut(event, "Linux", editor, {
-    fallbackPaste() { calls.push("native"); return true; },
-    readText() { calls.push("clipboard"); return Promise.resolve("unused"); },
+  // 粘贴不再由 keydown 处理：返回 false 且不 preventDefault，交由浏览器默认粘贴事件 → ta.onpaste。
+  const handled = handleEditorClipboardShortcut(event, "MacIntel", editor, {
+    readText() { throw new Error("must not be called"); },
+    fallbackPaste() { throw new Error("must not be called"); },
   });
 
-  assert.equal(handled, true);
-  assert.deepEqual(calls, ["native"]);
-  assert.equal(event.defaultPrevented, true);
+  assert.equal(handled, false);
+  assert.equal(event.defaultPrevented, false);
 });
 
-test("BHV-document-viewer-004: wires editor paste shortcuts through clipboard read and input update", () => {
-  assert.match(editorClipboardListener, /readText:\s*\(\)\s*=>\s*navigator\.clipboard/);
-  assert.match(editorClipboardListener, /fallbackPaste:\s*\(\)\s*=>\s*document\.execCommand\("paste"\)/);
-  assert.match(editorClipboardListener, /dispatchEvent\(new Event\("input"/);
+test("BHV-document-viewer-004: wires the editor paste shortcut through the native paste event", () => {
+  assert.match(editorPasteListener, /pasteIntoEditor\(e,\s*ta,\s*\(\)\s*=>\s*ta\.dispatchEvent\(new Event\("input"/);
+  // keydown 不再拦截粘贴：不再引用 readText / execCommand("paste")。
+  assert.doesNotMatch(editorClipboardListener, /readText/);
+  assert.doesNotMatch(editorClipboardListener, /fallbackPaste/);
+  assert.doesNotMatch(editorClipboardListener, /execCommand\("paste"\)/);
 });
