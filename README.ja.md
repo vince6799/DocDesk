@@ -53,7 +53,7 @@ cargo build --release
 macOS アプリをパッケージ化するには、次を実行します。
 
 ```bash
-packaging/macos/make-app.sh target/release/docdesk dist 0.1.19 # x-release-please-version
+packaging/macos/make-app.sh target/release/docdesk dist 0.1.20 # x-release-please-version
 # 出力：dist/DocDesk.app
 ```
 
