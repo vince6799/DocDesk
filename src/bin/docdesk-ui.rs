@@ -25,7 +25,7 @@ use tao::platform::macos::EventLoopWindowTargetExtMacOS;
 #[cfg(target_os = "macos")]
 use tao::platform::macos::WindowBuilderExtMacOS;
 use tao::window::{Fullscreen, Window, WindowBuilder};
-use tray_icon::menu::{Menu, MenuEvent, MenuItem};
+use tray_icon::menu::{Icon as MenuIcon, IconMenuItem, Menu, MenuEvent};
 use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
 #[cfg(target_os = "linux")]
 use tray_icon::{MouseButton, MouseButtonState, TrayIconEvent};
@@ -813,7 +813,7 @@ struct Ui {
     update_cache_path: PathBuf,
     update_view: UpdateView,
     update_notice: Option<ReleaseInfo>,
-    update_menu_item: Option<MenuItem>,
+    update_menu_item: Option<IconMenuItem>,
     proxy: EventLoopProxy<UserEvent>,
     window: Window,
     webview: WebView,
@@ -831,28 +831,57 @@ const APP_PAGE_URL: &str = "doc-reader://localhost/app";
 /// 应用图标（256×256 RGBA PNG），托盘图标与窗口图标共用，和安装包里的图标保持一致
 const APP_ICON_PNG: &[u8] = include_bytes!("../../packaging/linux/docdesk.png");
 
-/// 解码应用图标为 RGBA 像素，返回 (像素, 宽, 高)
-fn app_icon_rgba() -> Result<(Vec<u8>, u32, u32)> {
-    let mut reader = png::Decoder::new(std::io::Cursor::new(APP_ICON_PNG))
+/// 托盘菜单项图标（36×36 RGBA PNG，SVG 源文件在 assets/tray/）
+const TRAY_ICON_OPEN: &[u8] = include_bytes!("../../assets/tray/open.png");
+const TRAY_ICON_SETTINGS: &[u8] = include_bytes!("../../assets/tray/settings.png");
+const TRAY_ICON_ABOUT: &[u8] = include_bytes!("../../assets/tray/about.png");
+const TRAY_ICON_CHECK_UPDATES: &[u8] = include_bytes!("../../assets/tray/check-updates.png");
+const TRAY_ICON_UPDATE: &[u8] = include_bytes!("../../assets/tray/update.png");
+const TRAY_ICON_QUIT: &[u8] = include_bytes!("../../assets/tray/quit.png");
+
+/// 解码 PNG 为 RGBA 像素，返回 (像素, 宽, 高)
+fn decode_rgba_png(bytes: &[u8]) -> Result<(Vec<u8>, u32, u32)> {
+    let mut reader = png::Decoder::new(std::io::Cursor::new(bytes))
         .read_info()
-        .context("Failed to read application icon")?;
+        .context("Failed to read PNG image")?;
     let size = reader
         .output_buffer_size()
-        .context("Application icon is too large")?;
+        .context("PNG image is too large")?;
     let mut buf = vec![0; size];
     let info = reader
         .next_frame(&mut buf)
-        .context("Failed to decode application icon")?;
+        .context("Failed to decode PNG image")?;
     if info.color_type != png::ColorType::Rgba || info.bit_depth != png::BitDepth::Eight {
-        return Err(anyhow!("Application icon must be 8-bit RGBA"));
+        return Err(anyhow!("PNG image must be 8-bit RGBA"));
     }
     buf.truncate(info.buffer_size());
     Ok((buf, info.width, info.height))
 }
 
+/// 解码应用图标为 RGBA 像素，返回 (像素, 宽, 高)
+fn app_icon_rgba() -> Result<(Vec<u8>, u32, u32)> {
+    decode_rgba_png(APP_ICON_PNG)
+}
+
 fn app_tray_icon() -> Result<Icon> {
     let (rgba, width, height) = app_icon_rgba()?;
     Icon::from_rgba(rgba, width, height).context("Failed to create system tray icon image")
+}
+
+fn menu_icon(bytes: &[u8]) -> Result<MenuIcon> {
+    let (rgba, width, height) = decode_rgba_png(bytes)?;
+    MenuIcon::from_rgba(rgba, width, height).context("Failed to create menu item icon")
+}
+
+fn tray_menu_item(id: &str, text: &str, enabled: bool, icon_png: &[u8]) -> Result<IconMenuItem> {
+    let icon = menu_icon(icon_png)?;
+    let item = IconMenuItem::with_id(id, text, enabled, None, None);
+    // macOS 模板图标只用 alpha 通道，由系统按菜单明暗着色；其他平台直接使用蓝色图标。
+    #[cfg(target_os = "macos")]
+    item.set_icon_templated(Some(icon));
+    #[cfg(not(target_os = "macos"))]
+    item.set_icon(Some(icon));
+    Ok(item)
 }
 
 /// 主窗口图标（macOS 使用 .app 包里的 icns，此处主要服务 Linux / Windows 运行时）
@@ -1946,42 +1975,42 @@ impl Ui {
         }
         let lang = self.cfg.lang;
         let menu = Menu::new();
-        let open = MenuItem::with_id(
+        let open = tray_menu_item(
             "docdesk.open",
             docdesk::i18n::tr(lang, "tray.open"),
             true,
-            None,
-        );
-        let settings = MenuItem::with_id(
+            TRAY_ICON_OPEN,
+        )?;
+        let settings = tray_menu_item(
             "docdesk.settings",
             docdesk::i18n::tr(lang, "tray.settings"),
             true,
-            None,
-        );
-        let about = MenuItem::with_id(
+            TRAY_ICON_SETTINGS,
+        )?;
+        let about = tray_menu_item(
             "docdesk.about",
             docdesk::i18n::tr(lang, "tray.about"),
             true,
-            None,
-        );
-        let check_updates = MenuItem::with_id(
+            TRAY_ICON_ABOUT,
+        )?;
+        let check_updates = tray_menu_item(
             "docdesk.check-updates",
             docdesk::i18n::tr(lang, "tray.checkUpdates"),
             true,
-            None,
-        );
-        let update_item = MenuItem::with_id(
+            TRAY_ICON_CHECK_UPDATES,
+        )?;
+        let update_item = tray_menu_item(
             "docdesk.update",
-            self.update_menu_text(),
+            &self.update_menu_text(),
             self.update_notice.is_some(),
-            None,
-        );
-        let quit = MenuItem::with_id(
+            TRAY_ICON_UPDATE,
+        )?;
+        let quit = tray_menu_item(
             "docdesk.quit",
             docdesk::i18n::tr(lang, "tray.quit"),
             true,
-            None,
-        );
+            TRAY_ICON_QUIT,
+        )?;
         menu.append(&open).context("Failed to add tray menu item")?;
         menu.append(&settings)
             .context("Failed to add tray menu item")?;
@@ -2765,5 +2794,24 @@ mod app_icon_tests {
         assert_eq!(rgba.len(), (width * height * 4) as usize);
         assert!(app_tray_icon().is_ok());
         assert!(app_window_icon().is_some());
+    }
+
+    #[test]
+    fn embedded_tray_menu_icons_decode_to_rgba() {
+        let icons = [
+            ("open", TRAY_ICON_OPEN),
+            ("settings", TRAY_ICON_SETTINGS),
+            ("about", TRAY_ICON_ABOUT),
+            ("check-updates", TRAY_ICON_CHECK_UPDATES),
+            ("update", TRAY_ICON_UPDATE),
+            ("quit", TRAY_ICON_QUIT),
+        ];
+        for (name, png) in icons {
+            let (rgba, width, height) =
+                decode_rgba_png(png).unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert_eq!((width, height), (36, 36), "{name}");
+            assert_eq!(rgba.len(), (width * height * 4) as usize, "{name}");
+            assert!(menu_icon(png).is_ok(), "{name}");
+        }
     }
 }
