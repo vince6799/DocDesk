@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.1.21](https://github.com/vince6799/DocDesk/compare/v0.1.20...v0.1.21) (2026-12-24)
+
+
+### ✨ 新功能 / Features
+
+* add icons to system tray menu items ([#87](https://github.com/vince6799/DocDesk/issues/87)) ([#88](https://github.com/vince6799/DocDesk/issues/88)) ([d80fb19](https://github.com/vince6799/DocDesk/commit/d80fb19b719d00c6628b0cae9c06a1f7f9e39d8d))
+* add tray menu icons and fix macOS copy/paste shortcuts ([ae35519](https://github.com/vince6799/DocDesk/commit/ae35519de65bd31d311ee268b69647683b533882))
+
+
+### 🐛 问题修复 / Bug Fixes
+
+* register macOS Edit menu accelerators for copy and paste ([#78](https://github.com/vince6799/DocDesk/issues/78), [#79](https://github.com/vince6799/DocDesk/issues/79)) ([#86](https://github.com/vince6799/DocDesk/issues/86)) ([1c62b26](https://github.com/vince6799/DocDesk/commit/1c62b260ad2025a510e99209fd713694780df6c9))
+
 ## [0.1.20](https://github.com/vince6799/DocDesk/compare/v0.1.19...v0.1.20) (2026-12-24)
 
 
