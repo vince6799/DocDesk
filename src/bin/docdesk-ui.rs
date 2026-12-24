@@ -2483,8 +2483,9 @@ impl Ui {
 }
 
 /// macOS 上 WKWebView 不会自己处理 Cmd+C/V/A 等编辑快捷键，需要应用菜单提供对应的 accelerator。
-/// 这里只注册原生的「粘贴」，让 Cmd+V 通过 `paste:` 触发页面 `paste` 事件；复制和全选仍由页面
-/// keydown 处理，避免菜单抢占页面自定义的全选/复制行为。
+/// 这里注册原生的「复制」和「粘贴」：复制让预览区/iframe 中的选中文本触发 `copy` 事件，
+/// 粘贴让 Cmd+V 通过 `paste:` 触发页面 `paste` 事件。全选仍由页面 keydown 处理，避免菜单
+/// 抢占页面自定义的渲染区全选行为。
 #[cfg(target_os = "macos")]
 fn install_macos_edit_menu() {
     let app_menu = Submenu::new("DocDesk", true);
@@ -2498,7 +2499,10 @@ fn install_macos_edit_menu() {
     ]);
 
     let edit_menu = Submenu::new("Edit", true);
-    let _ = edit_menu.append_items(&[&PredefinedMenuItem::paste(None)]);
+    let _ = edit_menu.append_items(&[
+        &PredefinedMenuItem::copy(None),
+        &PredefinedMenuItem::paste(None),
+    ]);
 
     let menu = Menu::new();
     let _ = menu.append_items(&[&app_menu, &edit_menu]);
