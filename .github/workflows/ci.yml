@@ -1,14 +1,21 @@
 name: CI
 
 on:
-  # Push runs only on develop; main only receives release PRs, so pushes to main do not run CI again
   push:
     branches: ["develop"]
-  # Development PRs target develop; release PRs (develop → main) are still checked once before merge
+    paths-ignore:
+      - "**/*.md"
+      - "docs/**"
+      - "site/**"
+      - ".github/release.yml"
   pull_request:
     branches: ["develop", "main"]
+    paths-ignore:
+      - "**/*.md"
+      - "docs/**"
+      - "site/**"
+      - ".github/release.yml"
 
-# On repeated pushes to the same branch/PR, cancel unfinished older runs to free concurrency slots
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -28,6 +35,11 @@ jobs:
         with:
           components: rustfmt, clippy
 
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: false
+          save-if: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop' }}
+
       - name: Install Linux system deps
         run: |
           sudo apt-get update
@@ -46,12 +58,18 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        # 将 macos-latest 替换为并发压力更小的 macos-15 (ARM64)
+        os: [ubuntu-latest, windows-latest, macos-15]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
 
       - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: false
+          save-if: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop' }}
 
       - uses: actions/setup-node@v4
         with:
@@ -65,7 +83,7 @@ jobs:
             libayatana-appindicator3-dev librsvg2-dev
 
       - name: Test document viewer shortcuts
-        run: node --test tests/document_viewer_shortcuts.test.js
+        run: node --test
 
       - name: Build & Run Tests
         run: cargo test --locked
