@@ -26,6 +26,8 @@ use tao::platform::macos::EventLoopWindowTargetExtMacOS;
 use tao::platform::macos::WindowBuilderExtMacOS;
 use tao::window::{Fullscreen, Window, WindowBuilder};
 use tray_icon::menu::{Menu, MenuEvent, MenuItem};
+#[cfg(target_os = "macos")]
+use tray_icon::menu::{PredefinedMenuItem, Submenu};
 use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
 #[cfg(target_os = "linux")]
 use tray_icon::{MouseButton, MouseButtonState, TrayIconEvent};
@@ -2480,6 +2482,35 @@ impl Ui {
     }
 }
 
+/// macOS 上 WKWebView 不会自己处理 Cmd+C/V/A 等编辑快捷键，需要应用菜单提供对应的 accelerator。
+/// 这里注册原生的「复制」和「粘贴」：复制让预览区/iframe 中的选中文本触发 `copy` 事件，
+/// 粘贴让 Cmd+V 通过 `paste:` 触发页面 `paste` 事件。全选仍由页面 keydown 处理，避免菜单
+/// 抢占页面自定义的渲染区全选行为。
+#[cfg(target_os = "macos")]
+fn install_macos_edit_menu() {
+    let app_menu = Submenu::new("DocDesk", true);
+    let _ = app_menu.append_items(&[
+        &PredefinedMenuItem::about(None, None),
+        &PredefinedMenuItem::separator(),
+        &PredefinedMenuItem::hide(None),
+        &PredefinedMenuItem::hide_others(None),
+        &PredefinedMenuItem::separator(),
+        &PredefinedMenuItem::quit(None),
+    ]);
+
+    let edit_menu = Submenu::new("Edit", true);
+    let _ = edit_menu.append_items(&[
+        &PredefinedMenuItem::copy(None),
+        &PredefinedMenuItem::paste(None),
+    ]);
+
+    let menu = Menu::new();
+    let _ = menu.append_items(&[&app_menu, &edit_menu]);
+    menu.init_for_nsapp();
+    // 释放 Menu 会把 NSApp.mainMenu 清空，需要让菜单在应用运行期间一直存活。
+    std::mem::forget(menu);
+}
+
 fn main() {
     docdesk::trace::init_tracing();
     docdesk::install_panic_log();
@@ -2549,6 +2580,8 @@ fn run() -> Result<()> {
 
     let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
     log_startup_profile(startup_started, "event loop created");
+    #[cfg(target_os = "macos")]
+    install_macos_edit_menu();
     let proxy = event_loop.create_proxy();
     let menu_proxy = proxy.clone();
     MenuEvent::set_event_handler(Some(std::sync::Arc::new(move |event| {
