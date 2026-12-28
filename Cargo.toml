@@ -1,6 +1,6 @@
 [package]
 name = "docgrove"
-version = "0.1.15"
+version = "0.1.21"
 edition = "2024"
 autobins = false
 

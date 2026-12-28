@@ -53,7 +53,7 @@ cargo build --release
 打包 macOS 应用：
 
 ```bash
-packaging/macos/make-app.sh target/release/docgrove dist 0.1.15 # x-release-please-version
+packaging/macos/make-app.sh target/release/docgrove dist 0.1.21 # x-release-please-version
 # 产物：dist/DocGrove.app
 ```
 
