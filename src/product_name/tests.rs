@@ -100,9 +100,11 @@ fn bhv_product_name_001_window_title_shows_docgrove() {
 fn bhv_product_name_002_about_text_uses_docgrove() {
     // Given 所有支持的语言；When 查看关于文案；Then 产品名为 DocGrove，且翻译中不出现 DocDesk
     for lang in [Lang::ZhCn, Lang::ZhTw, Lang::En, Lang::Ja] {
-        let title = crate::i18n::tr(lang, "about.title");
-        assert!(title.contains("DocGrove"), "{lang:?}: {title}");
-        assert!(!title.contains("DocDesk"), "{lang:?}: {title}");
+        for key in ["tray.about", "about.title", "about.description"] {
+            let text = crate::i18n::tr(lang, key);
+            assert!(text.contains("DocGrove"), "{lang:?} {key}: {text}");
+            assert!(!text.contains("DocDesk"), "{lang:?} {key}: {text}");
+        }
         for (key, value) in crate::i18n::table(lang) {
             assert!(
                 !value.contains("DocDesk"),
@@ -232,6 +234,19 @@ fn bhv_product_name_007_first_launch_copies_legacy_data_dir() {
     );
     assert!(old.join("docdesk.sqlite3").exists(), "旧目录应保留");
     let _ = fs::remove_dir_all(&base);
+
+    // 启动路径确实调用迁移；收藏/最近文档数据库位于新数据目录，迁移后应用内可见
+    let ui = include_str!("../bin/docgrove-ui.rs");
+    assert!(
+        ui.contains("config::migrate_legacy_data()"),
+        "GUI 启动流程应调用 migrate_legacy_data"
+    );
+    let store_path = crate::store::default_path().unwrap();
+    assert!(
+        store_path.ends_with(Path::new("DocGrove").join("doc-reader.sqlite3")),
+        "数据库应在 DocGrove 数据目录下: {}",
+        store_path.display()
+    );
 }
 
 // BHV-product-name-008: 新数据目录已存在时不迁移也不覆盖
