@@ -1,8 +1,8 @@
-# DocDesk
+# DocGrove
 
 [English](README.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md)
 
-**DocDesk** 是一款桌面文档浏览与管理工具。索引指定的文件夹，预览其中的 Markdown、HTML 等文档，并可直接编辑、新建、移动或删除文件。
+**DocGrove** 是一款桌面文档浏览与管理工具。索引指定的文件夹，预览其中的 Markdown、HTML 等文档，并可直接编辑、新建、移动或删除文件。
 
 ## 功能
 
@@ -25,16 +25,16 @@
 
 ## 下载与安装
 
-请从 [GitHub Releases](https://github.com/vince6799/DocDesk/releases) 下载对应平台的安装包。macOS 用户解压 `.app` 后，将它拖入「应用程序」即可。
+请从 [GitHub Releases](https://github.com/vince6799/DocGrove/releases) 下载对应平台的安装包。macOS 用户解压 `.app` 后，将它拖入「应用程序」即可。
 
 ### macOS 首次打开
 
-当前 macOS 应用未使用 Apple Developer ID 签名，也未经 Apple 公证，因此 Gatekeeper 可能提示无法验证 `DocDesk.app` 是否包含恶意软件。如果确认安装包来自本项目的 Releases 页面，可在 Finder 中按住 Control 并点按 `DocDesk.app`，选择「打开」，然后再次确认「打开」。如果 macOS 仍然拦截，请前往「系统设置 → 隐私与安全性」，为 DocDesk 选择「仍要打开」。
+当前 macOS 应用未使用 Apple Developer ID 签名，也未经 Apple 公证，因此 Gatekeeper 可能提示无法验证 `DocGrove.app` 是否包含恶意软件。如果确认安装包来自本项目的 Releases 页面，可在 Finder 中按住 Control 并点按 `DocGrove.app`，选择「打开」，然后再次确认「打开」。如果 macOS 仍然拦截，请前往「系统设置 → 隐私与安全性」，为 DocGrove 选择「仍要打开」。
 
 也可以在将应用移入「应用程序」后，在终端移除隔离属性：
 
 ```bash
-xattr -dr com.apple.quarantine "/Applications/DocDesk.app"
+xattr -dr com.apple.quarantine "/Applications/DocGrove.app"
 ```
 
 ### 从源码构建
@@ -47,14 +47,14 @@ cargo build --release
 
 构建产物：
 
-- `target/release/docdesk`：DocDesk 图形界面
-- `target/release/docdesk-cli`：命令行工具，可生成独立的 `docdesk.html`
+- `target/release/docgrove`：DocGrove 图形界面
+- `target/release/docgrove-cli`：命令行工具，可生成独立的 `docgrove.html`
 
 打包 macOS 应用：
 
 ```bash
-packaging/macos/make-app.sh target/release/docdesk dist 0.1.15 # x-release-please-version
-# 产物：dist/DocDesk.app
+packaging/macos/make-app.sh target/release/docgrove dist 0.1.15 # x-release-please-version
+# 产物：dist/DocGrove.app
 ```
 
 ### 重新构建发布安装包
@@ -80,14 +80,14 @@ gh workflow run release.yml -f tag=v0.1.18
 ### 命令行
 
 ```bash
-docdesk-cli -r /path/to/dir                 # 指定根目录，每 60 分钟检查一次
-docdesk-cli -r /path/to/dir -r /other       # 重复使用 -r 添加多个根目录
-docdesk-cli -r /path/to/dir -i 30 -t dark   # 每 30 分钟检查一次并使用深色主题
-docdesk-cli -r /path/to/dir --once          # 只生成一次 docdesk.html，然后退出
-docdesk-cli -c docdesk.toml                # 读取配置文件
+docgrove-cli -r /path/to/dir                 # 指定根目录，每 60 分钟检查一次
+docgrove-cli -r /path/to/dir -r /other       # 重复使用 -r 添加多个根目录
+docgrove-cli -r /path/to/dir -i 30 -t dark   # 每 30 分钟检查一次并使用深色主题
+docgrove-cli -r /path/to/dir --once          # 只生成一次 docgrove.html，然后退出
+docgrove-cli -c docgrove.toml                # 读取配置文件
 ```
 
-配置选项见 [`docdesk.example.toml`](docdesk.example.toml)。优先级：命令行参数 > 配置文件 > 默认值。
+配置选项见 [`docgrove.example.toml`](docgrove.example.toml)。优先级：命令行参数 > 配置文件 > 默认值。
 
 ### 快捷键
 
@@ -103,15 +103,15 @@ docdesk-cli -c docdesk.toml                # 读取配置文件
 
 | 数据 | macOS | Windows | Linux |
 | --- | --- | --- | --- |
-| 设置、收藏与最近浏览 | `~/Library/Application Support/DocDesk/` | `%APPDATA%\\DocDesk\\` | `~/.local/share/DocDesk/` |
+| 设置、收藏与最近浏览 | `~/Library/Application Support/DocGrove/` | `%APPDATA%\\DocGrove\\` | `~/.local/share/DocGrove/` |
 | 日志（图形界面默认位置） | 应用所在目录（可在设置中修改） | 同左 | 同左 |
 
-数据保存在应用包之外，更新或重新安装应用时不会被清除。从旧版 Doc Reader 升级时，DocDesk 会在首次启动时复制旧数据目录，并保留原目录。
+数据保存在应用包之外，更新或重新安装应用时不会被清除。从 DocDesk 升级时，DocGrove 会在首次启动时复制旧数据目录，并保留原目录。
 
 ## 注意事项
 
 - 检查间隔不能短于 10 分钟。
-- `docdesk.html` 以及 `target/`、`.git/` 等默认排除项不会被索引。
+- `docgrove.html` 以及 `target/`、`.git/` 等默认排除项不会被索引。
 - 图形界面通过文件指纹（路径、大小和修改时间）判断文件是否变化；检测到变化后会刷新页面。
 - 配置的索引扩展名必须是文本文件扩展名（如 md、txt、json、rs）；pdf、png 等二进制类型会被拒绝。
 - CI 已配置 Windows 和 Linux 构建，但项目目前主要在 macOS 上验证。
@@ -120,16 +120,16 @@ docdesk-cli -c docdesk.toml                # 读取配置文件
 
 ```
 src/
-  bin/docdesk-ui.rs   图形界面（窗口、自定义协议、文件操作）
+  bin/docgrove-ui.rs   图形界面（窗口、自定义协议、文件操作）
   main.rs              命令行入口
   config.rs            配置和命令行参数
   scan.rs              目录扫描与按需加载
-  render.rs            生成独立的 docdesk.html 和应用页面
+  render.rs            生成独立的 docgrove.html 和应用页面
   save.rs              文件创建、重命名、移动和删除（含路径校验）
   store.rs             收藏与最近浏览（SQLite）
   i18n.rs              四种语言的界面文案
   template.html        单文件页面（HTML、CSS 和 JavaScript）
-  keyboard_shortcuts.js 复制、粘贴和全选快捷键（图形界面与 docdesk.html 共用）
+  keyboard_shortcuts.js 复制、粘贴和全选快捷键（图形界面与 docgrove.html 共用）
 assets/                Mermaid 和 Highlight.js 脚本及其许可证
 packaging/macos/       macOS 应用打包脚本
 site/                  GitHub Pages 项目介绍页

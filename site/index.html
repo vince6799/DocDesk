@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>DocDesk — 文档浏览与管理 / Document browser and manager</title>
-<meta name="description" content="DocDesk：索引本地文件夹，渲染 Markdown 与 HTML 文档，直接编辑和管理文件。Index local folders, render Markdown and HTML, edit and manage files.">
+<title>DocGrove — 文档浏览与管理 / Document browser and manager</title>
+<meta name="description" content="DocGrove：索引本地文件夹，渲染 Markdown 与 HTML 文档，直接编辑和管理文件。Index local folders, render Markdown and HTML, edit and manage files.">
 <style>
 :root{--bg:#ffffff;--fg:#1f2328;--sub:#57606a;--line:#d0d7de;--card:#f6f8fa;--accent:#0969da;--ok:#1a7f37}
 @media (prefers-color-scheme: dark){:root{--bg:#0d1117;--fg:#e6edf3;--sub:#9198a1;--line:#30363d;--card:#161b22;--accent:#4493f8;--ok:#3fb950}}
@@ -63,12 +63,12 @@ html[data-current="zh"] h3[data-lang="zh"],html[data-current="zh-TW"] h3[data-la
 <body>
 <header class="top">
   <div class="wrap">
-    <a class="brand" href="#">DocDesk</a>
+    <a class="brand" href="#">DocGrove</a>
     <nav>
       <a href="#features"><span data-lang="zh">功能</span><span data-lang="zh-TW">功能</span><span data-lang="en">Features</span><span data-lang="ja">機能</span></a>
       <a href="#install"><span data-lang="zh">安装</span><span data-lang="zh-TW">安裝</span><span data-lang="en">Install</span><span data-lang="ja">インストール</span></a>
       <a href="#usage"><span data-lang="zh">使用</span><span data-lang="zh-TW">使用</span><span data-lang="en">Usage</span><span data-lang="ja">使い方</span></a>
-      <a href="https://github.com/vince6799/DocDesk/blob/main/README.md">README</a>
+      <a href="https://github.com/vince6799/DocGrove/blob/main/README.md">README</a>
     </nav>
     <select class="lang" id="lang" aria-label="Language">
       <option value="zh">简体中文</option>
@@ -81,25 +81,25 @@ html[data-current="zh"] h3[data-lang="zh"],html[data-current="zh-TW"] h3[data-la
 
 <main class="wrap">
   <div class="hero">
-    <h1>DocDesk</h1>
+    <h1>DocGrove</h1>
     <p data-lang="zh">索引你的文件夹，渲染 Markdown 与 HTML 文档，直接编辑和管理文件。收藏、最近浏览与设置都保存在本机。</p>
     <p data-lang="zh-TW">索引你的資料夾，渲染 Markdown 與 HTML 文件，直接編輯和管理檔案。收藏、最近瀏覽與設定都保存在本機。</p>
     <p data-lang="en">Index your folders, render Markdown and HTML documents, and edit and manage files in place. Favorites, recent files and settings stay on your machine.</p>
     <p data-lang="ja">フォルダを登録して、Markdown や HTML をそのまま表示・編集・管理できます。お気に入り、最近の閲覧、設定はすべてお使いのコンピュータに保存されます。</p>
     <div class="btns">
-      <a class="btn primary" href="https://github.com/vince6799/DocDesk/releases" data-lang="zh">下载</a>
-      <a class="btn primary" href="https://github.com/vince6799/DocDesk/releases" data-lang="zh-TW">下載</a>
-      <a class="btn primary" href="https://github.com/vince6799/DocDesk/releases" data-lang="en">Download</a>
-      <a class="btn primary" href="https://github.com/vince6799/DocDesk/releases" data-lang="ja">ダウンロード</a>
-      <a class="btn" href="https://github.com/vince6799/DocDesk/blob/main/README.md" data-lang="zh">查看 README</a>
-      <a class="btn" href="https://github.com/vince6799/DocDesk/blob/main/README.md" data-lang="zh-TW">查看 README</a>
-      <a class="btn" href="https://github.com/vince6799/DocDesk/blob/main/README.md" data-lang="en">Read the README</a>
-      <a class="btn" href="https://github.com/vince6799/DocDesk/blob/main/README.md" data-lang="ja">README を見る</a>
+      <a class="btn primary" href="https://github.com/vince6799/DocGrove/releases" data-lang="zh">下载</a>
+      <a class="btn primary" href="https://github.com/vince6799/DocGrove/releases" data-lang="zh-TW">下載</a>
+      <a class="btn primary" href="https://github.com/vince6799/DocGrove/releases" data-lang="en">Download</a>
+      <a class="btn primary" href="https://github.com/vince6799/DocGrove/releases" data-lang="ja">ダウンロード</a>
+      <a class="btn" href="https://github.com/vince6799/DocGrove/blob/main/README.md" data-lang="zh">查看 README</a>
+      <a class="btn" href="https://github.com/vince6799/DocGrove/blob/main/README.md" data-lang="zh-TW">查看 README</a>
+      <a class="btn" href="https://github.com/vince6799/DocGrove/blob/main/README.md" data-lang="en">Read the README</a>
+      <a class="btn" href="https://github.com/vince6799/DocGrove/blob/main/README.md" data-lang="ja">README を見る</a>
     </div>
   </div>
 
   <div class="mock" aria-hidden="true">
-    <div class="bar"><b>DocDesk</b> · <span>docs / TVO-10949 / draft / HLD.md</span></div>
+    <div class="bar"><b>DocGrove</b> · <span>docs / TVO-10949 / draft / HLD.md</span></div>
     <div class="cols">
       <div class="side">
         📁 docs<br>&nbsp;&nbsp;📁 TVO-10949<br>&nbsp;&nbsp;&nbsp;&nbsp;📁 draft<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;📄 <span class="sel">HLD.md</span><br>&nbsp;&nbsp;📁 Mac<br>📁 Commercial-DDEC
@@ -141,7 +141,7 @@ html[data-current="zh"] h3[data-lang="zh"],html[data-current="zh-TW"] h3[data-la
     <p data-lang="en">Download the package for your platform from the Releases page. On macOS, unzip and drag the app into Applications. Or build from source:</p>
     <p data-lang="ja">Releases ページからお使いのプラットフォーム向けパッケージをダウンロードしてください。macOS は解凍して「アプリケーション」にドラッグします。ソースからビルドする場合:</p>
     <pre>cargo build --release
-packaging/macos/make-app.sh target/release/docdesk dist 0.1.15   # macOS: dist/DocDesk.app</pre><!-- x-release-please-version -->
+packaging/macos/make-app.sh target/release/docgrove dist 0.1.15   # macOS: dist/DocGrove.app</pre><!-- x-release-please-version -->
   </section>
 
   <section id="usage">
@@ -154,26 +154,26 @@ packaging/macos/make-app.sh target/release/docdesk dist 0.1.15   # macOS: dist/D
       <tr><td data-lang="zh">复制、粘贴或全选</td><td data-lang="zh-TW">複製、貼上或全選</td><td data-lang="en">Copy, paste, select all</td><td data-lang="ja">コピー、貼り付け、全選択</td><td><code>Ctrl/⌘+C / V / A</code></td></tr>
       <tr><td data-lang="zh">退出全屏或最大化</td><td data-lang="zh-TW">離開全螢幕或最大化</td><td data-lang="en">Exit full screen or maximize</td><td data-lang="ja">全画面・最大化を終了</td><td><code>Esc</code></td></tr>
     </table>
-    <p data-lang="zh">设置、收藏与最近浏览保存在用户数据目录（macOS：<code>~/Library/Application Support/DocDesk/</code>），更新或重装应用不会清除。</p>
-    <p data-lang="zh-TW">設定、收藏與最近瀏覽保存在使用者資料目錄（macOS：<code>~/Library/Application Support/DocDesk/</code>），更新或重新安裝應用不會清除。</p>
-    <p data-lang="en">Settings, favorites and recent files are stored in your user data folder (macOS: <code>~/Library/Application Support/DocDesk/</code>). Updating or reinstalling the app does not remove them.</p>
-    <p data-lang="ja">設定・お気に入り・最近の閲覧はユーザーデータフォルダに保存されます（macOS: <code>~/Library/Application Support/DocDesk/</code>）。アプリの更新や再インストールでは削除されません。</p>
+    <p data-lang="zh">设置、收藏与最近浏览保存在用户数据目录（macOS：<code>~/Library/Application Support/DocGrove/</code>），更新或重装应用不会清除。</p>
+    <p data-lang="zh-TW">設定、收藏與最近瀏覽保存在使用者資料目錄（macOS：<code>~/Library/Application Support/DocGrove/</code>），更新或重新安裝應用不會清除。</p>
+    <p data-lang="en">Settings, favorites and recent files are stored in your user data folder (macOS: <code>~/Library/Application Support/DocGrove/</code>). Updating or reinstalling the app does not remove them.</p>
+    <p data-lang="ja">設定・お気に入り・最近の閲覧はユーザーデータフォルダに保存されます（macOS: <code>~/Library/Application Support/DocGrove/</code>）。アプリの更新や再インストールでは削除されません。</p>
   </section>
 </main>
 
 <footer>
   <div class="wrap">
-    <span data-lang="zh">DocDesk 使用 Rust 编写，界面内置 Mermaid（MIT 许可证）与 Highlight.js（BSD 3-Clause 许可证）。</span>
-    <span data-lang="zh-TW">DocDesk 使用 Rust 編寫，介面內建 Mermaid（MIT 授權）與 Highlight.js（BSD 3-Clause 授權）。</span>
-    <span data-lang="en">DocDesk is written in Rust and bundles Mermaid (MIT) and Highlight.js (BSD 3-Clause).</span>
-    <span data-lang="ja">DocDesk は Rust で書かれており、Mermaid（MIT）と Highlight.js（BSD 3-Clause）を同梱しています。</span>
+    <span data-lang="zh">DocGrove 使用 Rust 编写，界面内置 Mermaid（MIT 许可证）与 Highlight.js（BSD 3-Clause 许可证）。</span>
+    <span data-lang="zh-TW">DocGrove 使用 Rust 編寫，介面內建 Mermaid（MIT 授權）與 Highlight.js（BSD 3-Clause 授權）。</span>
+    <span data-lang="en">DocGrove is written in Rust and bundles Mermaid (MIT) and Highlight.js (BSD 3-Clause).</span>
+    <span data-lang="ja">DocGrove は Rust で書かれており、Mermaid（MIT）と Highlight.js（BSD 3-Clause）を同梱しています。</span>
   </div>
 </footer>
 
 <script>
 (function () {
   // 根据浏览器语言选择默认语言；用户选择后记住
-  const saved = localStorage.getItem("docdesk-site-lang");
+  const saved = localStorage.getItem("docgrove-site-lang");
   const nav = (navigator.language || "en").toLowerCase();
   const guess = /^(zh-tw|zh-hk|zh-mo|zh-hant)/.test(nav) ? "zh-TW" : nav.startsWith("zh") ? "zh" : nav.startsWith("ja") ? "ja" : "en";
   const set = (l) => {
@@ -183,7 +183,7 @@ packaging/macos/make-app.sh target/release/docdesk dist 0.1.15   # macOS: dist/D
   };
   set(saved || guess);
   document.getElementById("lang").addEventListener("change", (e) => {
-    localStorage.setItem("docdesk-site-lang", e.target.value);
+    localStorage.setItem("docgrove-site-lang", e.target.value);
     set(e.target.value);
   });
 })();

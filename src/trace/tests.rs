@@ -246,7 +246,7 @@ fn bhv_logging_005_fingerprint_scan_runs_in_its_own_flow() {
 }
 
 /// 二进制入口（UI）的源码，用于接线检查（忽略注释行）。
-const UI_SOURCE: &str = include_str!("../bin/docdesk-ui.rs");
+const UI_SOURCE: &str = include_str!("../bin/docgrove-ui.rs");
 
 fn ui_code_contains(needle: &str) -> bool {
     UI_SOURCE
@@ -259,7 +259,7 @@ fn ui_code_contains(needle: &str) -> bool {
 #[test]
 fn bhv_logging_005_ui_config_change_starts_its_own_flow() {
     assert!(
-        ui_code_contains("flow(docdesk::trace::FLOW_CONFIG_CHANGE)"),
+        ui_code_contains("flow(docgrove::trace::FLOW_CONFIG_CHANGE)"),
         "config change handling does not start a flow"
     );
 }

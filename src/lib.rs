@@ -8,6 +8,10 @@ pub mod store;
 pub mod trace;
 pub mod update;
 
+#[cfg(test)]
+#[path = "product_name/tests.rs"]
+mod product_name_tests;
+
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -21,14 +25,14 @@ use anyhow::{Context, Result};
 use config::Config;
 
 /// 日志文件名
-pub const LOG_FILE_NAME: &str = "docdesk.log";
-/// 超过该大小的旧日志会在启动时轮转为 docdesk.log.old
+pub const LOG_FILE_NAME: &str = "docgrove.log";
+/// 超过该大小的旧日志会在启动时轮转为 docgrove.log.old
 const MAX_LOG_BYTES: u64 = 5 * 1024 * 1024;
 
 /// 当前日志文件路径（可在运行中通过 init_log 切换）
 static LOG_PATH: Mutex<Option<PathBuf>> = Mutex::new(None);
 
-/// 初始化日志文件：在 dir 下创建/追加 docdesk.log。之后的 log() 会同时写入文件。
+/// 初始化日志文件：在 dir 下创建/追加 docgrove.log。之后的 log() 会同时写入文件。
 pub fn init_log(dir: &Path) -> Result<PathBuf> {
     fs::create_dir_all(dir)
         .with_context(|| format!("Failed to create log directory: {}", dir.display()))?;
@@ -194,7 +198,7 @@ pub fn install_panic_log() {
 /// 启动时记录运行环境与关键配置，出错时可据此还原现场
 pub fn log_environment(cfg: &Config) {
     log_info!(
-        "Startup environment: DocDesk v{} | {}-{} | pid {}",
+        "Startup environment: DocGrove v{} | {}-{} | pid {}",
         env!("CARGO_PKG_VERSION"),
         std::env::consts::OS,
         std::env::consts::ARCH,
