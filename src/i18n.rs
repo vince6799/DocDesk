@@ -1413,10 +1413,10 @@ const STRINGS: &[(&str, [&str; 4])] = &[
     (
         "about.title",
         [
-            "关于 DocDesk",
-            "關於 DocDesk",
-            "About DocDesk",
-            "DocDesk について",
+            "关于 DocGrove",
+            "關於 DocGrove",
+            "About DocGrove",
+            "DocGrove について",
         ],
     ),
     (

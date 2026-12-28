@@ -21,8 +21,10 @@ pub const MAX_RECENT_MAX: usize = 1000;
 pub const MAX_ROOTS: usize = 50;
 /// 用户可配置的额外排除目录名最多个数（默认排除项不计入）
 pub const MAX_EXTRA_EXCLUDES: usize = 100;
-pub const CONFIG_FILE_NAME: &str = "docdesk.toml";
-pub const OUTPUT_FILE_NAME: &str = "docdesk.html";
+pub const CONFIG_FILE_NAME: &str = "docgrove.toml";
+/// 更名前的默认配置文件名：默认位置没有新配置文件而存在旧文件时复制一次
+const LEGACY_CONFIG_FILE_NAME: &str = "docdesk.toml";
+pub const OUTPUT_FILE_NAME: &str = "docgrove.html";
 
 pub const DEFAULT_EXCLUDE: &[&str] = &[
     ".git",
@@ -186,12 +188,12 @@ pub fn ext_matches(exts: &HashSet<String>, file_name: &str) -> bool {
 /// 命令行参数（优先级最高）
 #[derive(Parser, Debug)]
 #[command(
-    name = "docdesk-cli",
+    name = "docgrove-cli",
     version,
     about = "Generate an offline HTML file explorer and re-index on a schedule"
 )]
 pub struct Cli {
-    /// Config file path (TOML). Defaults to docdesk.toml next to the executable, if present
+    /// Config file path (TOML). Defaults to docgrove.toml next to the executable, if present
     #[arg(short, long)]
     pub config: Option<PathBuf>,
 
@@ -199,7 +201,7 @@ pub struct Cli {
     #[arg(short, long)]
     pub root: Vec<PathBuf>,
 
-    /// Output HTML path (default: docdesk.html in the first root directory)
+    /// Output HTML path (default: docgrove.html in the first root directory)
     #[arg(short, long)]
     pub output: Option<PathBuf>,
 
@@ -240,7 +242,7 @@ pub struct Cli {
     pub lang: Option<String>,
 }
 
-/// 配置文件（docdesk.toml）中的字段，均为可选
+/// 配置文件（docgrove.toml）中的字段，均为可选
 /// 配置文件中的 root：单个路径（旧格式）或路径数组
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(untagged)]
@@ -396,14 +398,14 @@ fn parse_lang_setting(v: &str) -> Result<Option<Lang>> {
     }
 }
 
-/// 系统默认日志目录（macOS: ~/Library/Logs/DocDesk；Windows: %LOCALAPPDATA%\DocDesk\logs；Linux: ~/.local/state/docdesk）
+/// 系统默认日志目录（macOS: ~/Library/Logs/DocGrove；Windows: %LOCALAPPDATA%\DocGrove\logs；Linux: ~/.local/state/docgrove）
 pub fn system_log_dir() -> Result<PathBuf> {
     #[cfg(target_os = "macos")]
-    let dir = dirs::home_dir().map(|h| h.join("Library/Logs/DocDesk"));
+    let dir = dirs::home_dir().map(|h| h.join("Library/Logs/DocGrove"));
     #[cfg(target_os = "windows")]
-    let dir = dirs::data_local_dir().map(|d| d.join("DocDesk").join("logs"));
+    let dir = dirs::data_local_dir().map(|d| d.join("DocGrove").join("logs"));
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-    let dir = dirs::state_dir().map(|d| d.join("docdesk"));
+    let dir = dirs::state_dir().map(|d| d.join("docgrove"));
     dir.context("Unable to determine system log directory")
 }
 
@@ -518,12 +520,12 @@ fn absolute(p: PathBuf) -> Result<PathBuf> {
     std::path::absolute(&p).with_context(|| format!("Failed to resolve path: {}", p.display()))
 }
 
-/// 应用数据目录名（更名前为 "Doc Reader"，见 `migrate_legacy_data`）
-const APP_DIR_NAME: &str = "DocDesk";
-const LEGACY_DIR_NAME: &str = "Doc Reader";
+/// 应用数据目录名（更名前为 "DocDesk"，见 `migrate_legacy_data`）
+const APP_DIR_NAME: &str = "DocGrove";
+const LEGACY_DIR_NAME: &str = "DocDesk";
 
-/// 应用数据目录（设置、收藏与最近浏览数据库）：系统的用户数据目录下的 DocDesk 子目录。
-/// macOS: ~/Library/Application Support/DocDesk；Windows: %APPDATA%\DocDesk；Linux: ~/.local/share/DocDesk。
+/// 应用数据目录（设置、收藏与最近浏览数据库）：系统的用户数据目录下的 DocGrove 子目录。
+/// macOS: ~/Library/Application Support/DocGrove；Windows: %APPDATA%\DocGrove；Linux: ~/.local/share/DocGrove。
 /// 位于应用包之外，更新或重装应用不会清除。
 pub fn app_data_dir() -> Result<PathBuf> {
     dirs::data_dir()
@@ -531,16 +533,20 @@ pub fn app_data_dir() -> Result<PathBuf> {
         .context("Unable to determine system user data directory")
 }
 
-/// 从更名前的数据目录（Doc Reader）迁移：仅当新目录不存在、旧目录存在时复制一次。
+/// 从更名前的数据目录（DocDesk）迁移：仅当新目录不存在、旧目录存在时复制一次。
 /// 旧目录保留不删，以便出现问题时可以手动恢复。返回是否执行了迁移。
 pub fn migrate_legacy_data() -> Result<bool> {
-    let new = app_data_dir()?;
+    let base = dirs::data_dir().context("Unable to determine system user data directory")?;
+    migrate_legacy_data_in(&base)
+}
+
+/// 同 `migrate_legacy_data`，但在指定的用户数据根目录下执行，便于测试。
+pub fn migrate_legacy_data_in(base: &Path) -> Result<bool> {
+    let new = base.join(APP_DIR_NAME);
     if new.exists() {
         return Ok(false);
     }
-    let old = dirs::data_dir()
-        .map(|d| d.join(LEGACY_DIR_NAME))
-        .context("Unable to determine system user data directory")?;
+    let old = base.join(LEGACY_DIR_NAME);
     if !old.is_dir() {
         return Ok(false);
     }
@@ -606,15 +612,31 @@ pub fn resolve(cli: Cli) -> Result<Config> {
 }
 
 /// 同 `resolve`，但可指定默认配置文件位置（GUI 使用应用数据目录，不随应用包变化）。
+/// 默认位置没有 `docgrove.toml` 而存在同目录的旧 `docdesk.toml` 时，复制一次并读取。
 /// 命令行 `--config` 始终优先。
 pub fn resolve_with(cli: Cli, default_config: Option<PathBuf>) -> Result<Config> {
     let exe = exe_dir();
     let default_path = default_config.unwrap_or_else(|| exe.join(CONFIG_FILE_NAME));
 
-    // 配置文件：--config 指定，否则使用默认位置（存在时才读取）
+    // 配置文件：--config 指定，否则使用默认位置（存在时才读取）。
+    // 默认位置没有 docgrove.toml 而存在旧 docdesk.toml 时，复制一次为新文件名再读取。
     let cfg_path = match cli.config.clone() {
         Some(p) => Some(p),
-        None => default_path.is_file().then(|| default_path.clone()),
+        None => {
+            if !default_path.is_file() {
+                let legacy = default_path.with_file_name(LEGACY_CONFIG_FILE_NAME);
+                if legacy.is_file() {
+                    fs::copy(&legacy, &default_path).with_context(|| {
+                        format!(
+                            "Failed to copy legacy config file {} to {}",
+                            legacy.display(),
+                            default_path.display()
+                        )
+                    })?;
+                }
+            }
+            default_path.is_file().then(|| default_path.clone())
+        }
     };
     let (file, cfg_dir) = match &cfg_path {
         Some(p) => {
@@ -763,7 +785,7 @@ impl Config {
         !self.roots.is_empty()
     }
 
-    /// 默认输出位置（第一个根目录下的 docdesk.html）
+    /// 默认输出位置（第一个根目录下的 docgrove.html）
     fn default_output(&self) -> Option<PathBuf> {
         self.roots.first().map(|r| r.path.join(OUTPUT_FILE_NAME))
     }

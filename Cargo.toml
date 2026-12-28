@@ -1,5 +1,5 @@
 [package]
-name = "docdesk"
+name = "docgrove"
 version = "0.1.15"
 edition = "2024"
 autobins = false
@@ -33,11 +33,11 @@ walkdir = "3.1.1"
 wry = "0.58.2"
 
 [[bin]]
-name = "docdesk"
-path = "src/bin/docdesk-ui.rs"
+name = "docgrove"
+path = "src/bin/docgrove-ui.rs"
 
 [[bin]]
-name = "docdesk-cli"
+name = "docgrove-cli"
 path = "src/main.rs"
 
 [target.'cfg(windows)'.build-dependencies]
