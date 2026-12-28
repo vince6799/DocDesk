@@ -1,6 +1,6 @@
 use super::*;
 
-const URL: &str = "https://github.com/vince6799/DocDesk/releases/tag/v0.2.0";
+const URL: &str = "https://github.com/vince6799/DocGrove/releases/tag/v0.2.0";
 
 fn cache(version: &str, url: &str, checked_at: Option<u64>) -> CheckCache {
     CheckCache {
@@ -61,7 +61,7 @@ fn spawn_endpoint(
 }
 
 fn tag_url(tag: &str) -> String {
-    format!("https://github.com/vince6799/DocDesk/releases/tag/{tag}")
+    format!("https://github.com/vince6799/DocGrove/releases/tag/{tag}")
 }
 
 fn recv(rx: &std::sync::mpsc::Receiver<String>) -> String {
@@ -112,7 +112,8 @@ fn release_url_must_point_to_this_repo() {
         "http://github.com/vince6799/DocDesk/releases/tag/v0.2.0",
         "https://example.com/vince6799/DocDesk/releases/tag/v0.2.0",
         "https://github.com/someone/else/releases/tag/v0.2.0",
-        "https://github.com/vince6799/DocDesk/releases/latest",
+        "https://github.com/vince6799/DocGrove/releases/latest",
+        "https://github.com/vince6799/DocDesk/releases/tag/v0.2.0",
         "not a url",
     ] {
         assert!(validate_release_url(bad).is_err(), "应拒绝 {bad}");
@@ -121,26 +122,30 @@ fn release_url_must_point_to_this_repo() {
 
 #[test]
 fn location_header_resolves_absolute_and_relative() {
-    let base = "https://github.com/vince6799/DocDesk/releases/latest";
+    let base = "https://github.com/vince6799/DocGrove/releases/latest";
     let info = latest_from_location(base, URL).unwrap();
     assert_eq!(info.version, "0.2.0");
     assert_eq!(info.url, URL);
 
-    let relative = "/vince6799/DocDesk/releases/tag/v0.2.1";
+    let relative = "/vince6799/DocGrove/releases/tag/v0.2.1";
     let info = latest_from_location(base, relative).unwrap();
     assert_eq!(info.version, "0.2.1");
     assert_eq!(
         info.url,
-        "https://github.com/vince6799/DocDesk/releases/tag/v0.2.1"
+        "https://github.com/vince6799/DocGrove/releases/tag/v0.2.1"
     );
 }
 
 #[test]
 fn location_header_rejects_foreign_or_missing_tags() {
-    let base = "https://github.com/vince6799/DocDesk/releases/latest";
+    let base = "https://github.com/vince6799/DocGrove/releases/latest";
     assert!(latest_from_location(base, "").is_err());
     assert!(
-        latest_from_location(base, "https://github.com/vince6799/DocDesk/releases/latest").is_err()
+        latest_from_location(
+            base,
+            "https://github.com/vince6799/DocGrove/releases/latest"
+        )
+        .is_err()
     );
     assert!(latest_from_location(base, "https://example.com/DocDesk/releases/tag/v0.2.0").is_err());
     assert!(
@@ -158,7 +163,11 @@ fn location_header_rejects_foreign_or_missing_tags() {
 // BHV-update-check-001
 #[test]
 fn bhv_update_check_001_startup_check_resolves_via_redirect() {
-    // Given 无 24 小时内缓存；When 启动检查执行；Then 请求发往 /releases/latest，结果从 Location 解析
+    // Given 无 24 小时内缓存；When 启动检查执行；Then 请求发往新仓库的 /releases/latest，结果从 Location 解析
+    assert!(
+        RELEASE_LATEST.ends_with("github.com/vince6799/DocGrove/releases/latest"),
+        "生产端点应指向新仓库: {RELEASE_LATEST}"
+    );
     let (base, rx) = spawn_endpoint(vec![(302, Some(tag_url("v0.2.0")))]);
     let path = temp_file("bhv001");
     let outcome = check_for_update_from(&base, "0.1.8", &path, false).unwrap();
@@ -250,13 +259,14 @@ fn bhv_update_check_007_foreign_release_page_is_rejected() {
     for location in [
         "https://example.com/DocDesk/releases/tag/v0.2.0",
         "https://github.com/someone/else/releases/tag/v0.2.0",
-        "https://github.com/vince6799/DocDesk/releases/latest",
+        "https://github.com/vince6799/DocGrove/releases/latest",
+        "https://github.com/vince6799/DocDesk/releases/tag/v0.2.0",
     ] {
         let (base, rx) = spawn_endpoint(vec![(302, Some(location.into()))]);
         let path = temp_file("bhv007");
         let error = check_for_update_from(&base, "0.1.8", &path, false).unwrap_err();
         assert!(
-            error.to_string().contains("DocDesk GitHub repository")
+            error.to_string().contains("DocGrove GitHub repository")
                 || error.to_string().contains("release tag"),
             "应拒绝 {location}，实际 {error:#}"
         );

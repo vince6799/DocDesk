@@ -1,8 +1,8 @@
-# DocDesk
+# DocGrove
 
 [English](README.md) | [简体中文](README.zh-CN.md) | [繁體中文](README.zh-TW.md) | [日本語](README.ja.md)
 
-**DocDesk** は、ドキュメントを閲覧・管理するデスクトップアプリです。指定したフォルダーをインデックス化し、Markdown や HTML などをプレビューできます。ファイルの編集、新規作成、移動、削除もその場で行えます。
+**DocGrove** は、ドキュメントを閲覧・管理するデスクトップアプリです。指定したフォルダーをインデックス化し、Markdown や HTML などをプレビューできます。ファイルの編集、新規作成、移動、削除もその場で行えます。
 
 ## 主な機能
 
@@ -25,16 +25,16 @@
 
 ## ダウンロードとインストール
 
-[GitHub Releases](https://github.com/vince6799/DocDesk/releases) からお使いのプラットフォーム向けのインストーラーをダウンロードしてください。macOS では `.app` を展開し、「アプリケーション」フォルダーにドラッグします。
+[GitHub Releases](https://github.com/vince6799/DocGrove/releases) からお使いのプラットフォーム向けのインストーラーをダウンロードしてください。macOS では `.app` を展開し、「アプリケーション」フォルダーにドラッグします。
 
 ### macOS での初回起動
 
-現在の macOS アプリは Apple Developer ID による署名と Apple の公証を受けていないため、Gatekeeper が `DocDesk.app` の安全性を確認できないという警告を表示することがあります。このプロジェクトの Releases ページからダウンロードしたファイルであることを確認したうえで、Finder で `DocDesk.app` を Control キーを押しながらクリックし、「開く」を選んで、もう一度「開く」を確認してください。それでもブロックされる場合は、「システム設定 → プライバシーとセキュリティ」を開き、DocDesk の「このまま開く」を選びます。
+現在の macOS アプリは Apple Developer ID による署名と Apple の公証を受けていないため、Gatekeeper が `DocGrove.app` の安全性を確認できないという警告を表示することがあります。このプロジェクトの Releases ページからダウンロードしたファイルであることを確認したうえで、Finder で `DocGrove.app` を Control キーを押しながらクリックし、「開く」を選んで、もう一度「開く」を確認してください。それでもブロックされる場合は、「システム設定 → プライバシーとセキュリティ」を開き、DocGrove の「このまま開く」を選びます。
 
 アプリを「アプリケーション」フォルダーに移動した後、ターミナルで隔離属性を削除する方法もあります。
 
 ```bash
-xattr -dr com.apple.quarantine "/Applications/DocDesk.app"
+xattr -dr com.apple.quarantine "/Applications/DocGrove.app"
 ```
 
 ### ソースからビルド
@@ -47,14 +47,14 @@ cargo build --release
 
 ビルド成果物：
 
-- `target/release/docdesk`：DocDesk の GUI アプリ
-- `target/release/docdesk-cli`：単体の `docdesk.html` を生成するコマンドラインツール
+- `target/release/docgrove`：DocGrove の GUI アプリ
+- `target/release/docgrove-cli`：単体の `docgrove.html` を生成するコマンドラインツール
 
 macOS アプリをパッケージ化するには、次を実行します。
 
 ```bash
-packaging/macos/make-app.sh target/release/docdesk dist 0.1.21 # x-release-please-version
-# 出力：dist/DocDesk.app
+packaging/macos/make-app.sh target/release/docgrove dist 0.1.21 # x-release-please-version
+# 出力：dist/DocGrove.app
 ```
 
 ### リリースのインストーラーを再ビルドする
@@ -80,14 +80,14 @@ GitHub CLI（`gh`）をインストールし、リポジトリへの書き込み
 ### コマンドライン
 
 ```bash
-docdesk-cli -r /path/to/dir                 # ルートを指定し、60 分ごとに確認
-docdesk-cli -r /path/to/dir -r /other       # -r を繰り返して複数のルートを追加
-docdesk-cli -r /path/to/dir -i 30 -t dark   # 30 分ごとに確認し、ダークテーマを使用
-docdesk-cli -r /path/to/dir --once          # docdesk.html を一度だけ生成して終了
-docdesk-cli -c docdesk.toml                # 設定ファイルを読み込む
+docgrove-cli -r /path/to/dir                 # ルートを指定し、60 分ごとに確認
+docgrove-cli -r /path/to/dir -r /other       # -r を繰り返して複数のルートを追加
+docgrove-cli -r /path/to/dir -i 30 -t dark   # 30 分ごとに確認し、ダークテーマを使用
+docgrove-cli -r /path/to/dir --once          # docgrove.html を一度だけ生成して終了
+docgrove-cli -c docgrove.toml                # 設定ファイルを読み込む
 ```
 
-設定項目は [`docdesk.example.toml`](docdesk.example.toml) を参照してください。優先順位は、コマンドライン引数 > 設定ファイル > 初期値です。
+設定項目は [`docgrove.example.toml`](docgrove.example.toml) を参照してください。優先順位は、コマンドライン引数 > 設定ファイル > 初期値です。
 
 ### キーボードショートカット
 
@@ -103,15 +103,15 @@ docdesk-cli -c docdesk.toml                # 設定ファイルを読み込む
 
 | データ | macOS | Windows | Linux |
 | --- | --- | --- | --- |
-| 設定、お気に入り、最近見たドキュメント | `~/Library/Application Support/DocDesk/` | `%APPDATA%\\DocDesk\\` | `~/.local/share/DocDesk/` |
+| 設定、お気に入り、最近見たドキュメント | `~/Library/Application Support/DocGrove/` | `%APPDATA%\\DocGrove\\` | `~/.local/share/DocGrove/` |
 | ログ（GUI アプリの初期設定） | アプリのディレクトリ（設定で変更可能） | 同左 | 同左 |
 
-データはアプリのバンドル外に保存されるため、更新や再インストール後も残ります。旧版の Doc Reader からアップグレードする場合、初回起動時に旧データディレクトリをコピーし、元のディレクトリもそのまま残します。
+データはアプリのバンドル外に保存されるため、更新や再インストール後も残ります。DocDesk からアップグレードする場合、初回起動時に旧データディレクトリをコピーし、元のディレクトリもそのまま残します。
 
 ## 注意事項
 
 - 更新間隔は 10 分未満に設定できません。
-- `docdesk.html` と `target/`、`.git/` などの既定の除外対象はインデックス化されません。
+- `docgrove.html` と `target/`、`.git/` などの既定の除外対象はインデックス化されません。
 - GUI アプリはファイルの指紋（パス、サイズ、更新日時）で変更を確認し、変更を検出するとページを更新します。
 - 設定できるインデックス拡張子はテキストファイルの拡張子（md、txt、json、rs など）のみです。pdf や png などのバイナリ形式は拒否されます。
 - CI では Windows と Linux のビルドも設定されていますが、現在は主に macOS で検証しています。
@@ -120,16 +120,16 @@ docdesk-cli -c docdesk.toml                # 設定ファイルを読み込む
 
 ```
 src/
-  bin/docdesk-ui.rs   GUI（ウィンドウ、カスタムプロトコル、ファイル操作）
+  bin/docgrove-ui.rs   GUI（ウィンドウ、カスタムプロトコル、ファイル操作）
   main.rs              コマンドラインのエントリーポイント
   config.rs            設定とコマンドライン引数
   scan.rs              ディレクトリのスキャンと必要に応じた読み込み
-  render.rs            単体の docdesk.html とアプリ画面の生成
+  render.rs            単体の docgrove.html とアプリ画面の生成
   save.rs              ファイルの作成、名前変更、移動、削除（パス検証あり）
   store.rs             お気に入りと最近見たドキュメント（SQLite）
   i18n.rs              4 言語の画面テキスト
   template.html        HTML、CSS、JavaScript を含む単一ファイルの画面
-  keyboard_shortcuts.js コピー・貼り付け・全選択のショートカット（アプリと docdesk.html 共通）
+  keyboard_shortcuts.js コピー・貼り付け・全選択のショートカット（アプリと docgrove.html 共通）
 assets/                Mermaid と Highlight.js のスクリプトとライセンス
 packaging/macos/       macOS アプリのパッケージスクリプト
 site/                  GitHub Pages のプロジェクトサイト

@@ -193,7 +193,7 @@ fn bhv_settings_save_008_tray_hidden_only_while_fullview_open_and_main_visible()
 // ---- 接线检查 ----
 // 以下测试用 include_str! 检查 GUI 代码路径确实接上（函数调用与页面入口存在）。
 // 它们不能证明页面行为正确；行为本身已在 GUI 中手动验证（见 PR 描述）。
-const UI_SRC: &str = include_str!("../bin/docdesk-ui.rs");
+const UI_SRC: &str = include_str!("../bin/docgrove-ui.rs");
 const TEMPLATE: &str = include_str!("../template.html");
 
 // BHV-settings-save-001: 监听线程只在分类为需要重载时才触发整页重载

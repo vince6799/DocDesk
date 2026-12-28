@@ -34,16 +34,16 @@ use tray_icon::{MouseButton, MouseButtonState, TrayIconEvent};
 use wry::http::{Request, Response};
 use wry::{WebView, WebViewBuilder, WebViewId};
 
-use docdesk::config::{self, Cli, Config, SettingsInput};
-use docdesk::i18n::keyed_error;
-use docdesk::store::{self, Store};
-use docdesk::update::{CheckOutcome, ReleaseInfo};
-use docdesk::{
+use docgrove::config::{self, Cli, Config, SettingsInput};
+use docgrove::i18n::keyed_error;
+use docgrove::store::{self, Store};
+use docgrove::update::{CheckOutcome, ReleaseInfo};
+use docgrove::{
     log_debug, log_error, log_info, log_timing, log_warn, render, save, scan, settings_save,
 };
 
 const SETTINGS_HTML: &str = include_str!("../settings.html");
-const APP_TITLE: &str = concat!("DocDesk v", env!("CARGO_PKG_VERSION"));
+const APP_TITLE: &str = concat!("DocGrove v", env!("CARGO_PKG_VERSION"));
 
 /// 页面与 Rust 之间的通信采用「导航拦截」：页面把操作编码成 `app://<动作>?参数`
 /// 并跳转过去，Rust 端的导航回调拦截这些地址并执行对应操作（不依赖 window.ipc）。
@@ -100,7 +100,7 @@ fn logical_abs_path(cfg: &Config, logical: &str) -> Option<PathBuf> {
 
 /// 尚未设置根目录时显示的占位页（点击右上角 ⚙ 设置）；__LANG__、__TEXT__ 由 placeholder_html 替换
 const PLACEHOLDER_HTML: &str = r#"<!DOCTYPE html>
-<html lang="__LANG__"><head><meta charset="utf-8"><title>DocDesk</title>
+<html lang="__LANG__"><head><meta charset="utf-8"><title>DocGrove</title>
 <style>
 html,body{height:100%;margin:0}
 body{display:flex;align-items:center;justify-content:center;text-align:center;
@@ -117,32 +117,32 @@ h1{font-size:23px;margin:0 0 4px}.version{color:#57606a;margin:0 0 12px}p{margin
 @media(prefers-color-scheme:dark){body{background:#0d1117;color:#e6edf3}.version{color:#9198a1}}
 </style></head><body><main><h1>__TITLE__</h1><p class="version">__VERSION__</p><p>__DESCRIPTION__</p><p id="update-status">__UPDATE_STATUS__</p></main></body></html>"#;
 
-fn about_html(lang: docdesk::i18n::Lang, update_status: &str) -> String {
+fn about_html(lang: docgrove::i18n::Lang, update_status: &str) -> String {
     ABOUT_HTML
         .replace("__LANG__", lang.code())
-        .replace("__TITLE__", docdesk::i18n::tr(lang, "about.title"))
+        .replace("__TITLE__", docgrove::i18n::tr(lang, "about.title"))
         .replace("__VERSION__", APP_TITLE)
         .replace(
             "__DESCRIPTION__",
-            docdesk::i18n::tr(lang, "about.description"),
+            docgrove::i18n::tr(lang, "about.description"),
         )
         .replace("__UPDATE_STATUS__", update_status)
 }
 
-fn placeholder_html(lang: docdesk::i18n::Lang) -> String {
+fn placeholder_html(lang: docgrove::i18n::Lang) -> String {
     PLACEHOLDER_HTML
         .replace("__LANG__", lang.code())
-        .replace("__TEXT__", docdesk::i18n::tr(lang, "placeholder"))
+        .replace("__TEXT__", docgrove::i18n::tr(lang, "placeholder"))
 }
 
 /// 生成注入脚本：把齿轮按钮的标题替换为当前语言的「设置」
-fn inject_js(lang: docdesk::i18n::Lang) -> String {
-    let title = serde_json::to_string(docdesk::i18n::tr(lang, "s.title"))
+fn inject_js(lang: docgrove::i18n::Lang) -> String {
+    let title = serde_json::to_string(docgrove::i18n::tr(lang, "s.title"))
         .unwrap_or_else(|_| "\"Settings\"".into());
     INJECT_JS.replace("__SETTINGS_JSON__", &title)
 }
 
-/// 注入到主窗口（docdesk.html）顶部栏右侧的齿轮图标按钮（__SETTINGS_JSON__ 为本地化的「设置」）
+/// 注入到主窗口（docgrove.html）顶部栏右侧的齿轮图标按钮（__SETTINGS_JSON__ 为本地化的「设置」）
 const INJECT_JS: &str = r#"
 (function () {
   if (window.top !== window) return;
@@ -280,12 +280,12 @@ fn save_protocol(
 ) -> impl Fn(WebViewId, Request<Vec<u8>>) -> Response<Cow<'static, [u8]>> + Send + Sync + 'static {
     move |_id, req| {
         // 每个自定义协议请求（页面、文件、保存、扫描状态等）是一个 UI 请求流程
-        let _flow = docdesk::trace::flow("ui-request");
+        let _flow = docgrove::trace::flow("ui-request");
         if req.method().as_str() == "GET" {
             let path = req.uri().path();
             let query = req.uri().query().unwrap_or("");
             if path == "/profile" {
-                if docdesk::timing_log_enabled() {
+                if docgrove::timing_log_enabled() {
                     let browser_ms = url::form_urlencoded::parse(query.as_bytes())
                         .find(|(key, _)| key == "first_paint_ms")
                         .map(|(_, value)| value.into_owned())
@@ -324,7 +324,7 @@ fn save_protocol(
             };
             let request_started = Instant::now();
             let response = get_response(&shared, &store, path, query);
-            if docdesk::timing_log_enabled() && path == "/app" {
+            if docgrove::timing_log_enabled() && path == "/app" {
                 log_timing!(
                     "[startup] /app page generated: {:.1} ms, process={:.1} ms",
                     request_started.elapsed().as_secs_f64() * 1000.0,
@@ -364,7 +364,7 @@ fn env_timing_override() -> bool {
 
 /// 按配置应用日志级别与计时开关（启动时与保存设置后调用）
 fn apply_logging(cfg: &Config) {
-    docdesk::apply_log_settings(cfg.log_level, cfg.log_timing || env_timing_override());
+    docgrove::apply_log_settings(cfg.log_level, cfg.log_timing || env_timing_override());
 }
 
 fn log_startup_profile(started: Instant, stage: &str) {
@@ -415,11 +415,11 @@ struct ListRequest {
 }
 
 /// 当前界面语言（处理函数入口读取，失败时回退英文）
-fn ui_lang(shared: &Mutex<Config>) -> docdesk::i18n::Lang {
+fn ui_lang(shared: &Mutex<Config>) -> docgrove::i18n::Lang {
     shared
         .lock()
         .map(|c| c.lang)
-        .unwrap_or(docdesk::i18n::Lang::En)
+        .unwrap_or(docgrove::i18n::Lang::En)
 }
 
 fn handle_lists(
@@ -431,20 +431,20 @@ fn handle_lists(
     let lang = ui_lang(shared);
     let fail = |msg: String| serde_json::json!({"ok": false, "error": msg}).to_string();
     if method != "POST" {
-        return (405, fail(docdesk::i18n::tr(lang, "err.postOnly").into()));
+        return (405, fail(docgrove::i18n::tr(lang, "err.postOnly").into()));
     }
     let Ok(req) = serde_json::from_slice::<ListRequest>(body) else {
-        return (400, fail(docdesk::i18n::tr(lang, "err.badRequest").into()));
+        return (400, fail(docgrove::i18n::tr(lang, "err.badRequest").into()));
     };
     let cfg = match shared.lock() {
         Ok(c) => c.clone(),
-        Err(_) => return (500, fail(docdesk::i18n::tr(lang, "err.internal").into())),
+        Err(_) => return (500, fail(docgrove::i18n::tr(lang, "err.internal").into())),
     };
     // 只接受属于当前索引根目录的路径
     let Some((root, rel)) = to_key(&cfg, &req.path) else {
         return (
             400,
-            fail(docdesk::i18n::tr(lang, "err.outsideIndex").into()),
+            fail(docgrove::i18n::tr(lang, "err.outsideIndex").into()),
         );
     };
     let result = with_store(store, |db| match req.op.as_str() {
@@ -458,7 +458,7 @@ fn handle_lists(
         Ok(()) => (200, serde_json::json!({"ok": true}).to_string()),
         Err(e) => {
             log_error!("Failed to save favorites/recent {}: {e:#}", req.op);
-            (200, fail(docdesk::i18n::ui_error_text(lang, &e)))
+            (200, fail(docgrove::i18n::ui_error_text(lang, &e)))
         }
     }
 }
@@ -487,7 +487,7 @@ fn get_response(
                 Err(e) => reply(
                     500,
                     TEXT,
-                    docdesk::i18n::ui_error_text(ui_lang(shared), &e).into_bytes(),
+                    docgrove::i18n::ui_error_text(ui_lang(shared), &e).into_bytes(),
                 ),
             }
         }
@@ -499,7 +499,7 @@ fn get_response(
                 Ok((db.recent(cfg.recent_max)?, db.favorites()?))
             });
             // 数据库记录 → 页面路径（使用当前标签）；根目录已不存在的记录不返回
-            let to_json = |rows: Vec<docdesk::store::Row>| -> Vec<serde_json::Value> {
+            let to_json = |rows: Vec<docgrove::store::Row>| -> Vec<serde_json::Value> {
                 rows.into_iter()
                     .filter_map(|r| {
                         to_label(&cfg, &r.root, &r.rel)
@@ -555,14 +555,14 @@ fn handle_save(
     let lang = ui_lang(shared);
     let fail = |msg: String| serde_json::json!({"ok": false, "error": msg}).to_string();
     if method != "POST" {
-        return (405, fail(docdesk::i18n::tr(lang, "err.postOnly").into()));
+        return (405, fail(docgrove::i18n::tr(lang, "err.postOnly").into()));
     }
     let Ok(req) = serde_json::from_slice::<SaveRequest>(body) else {
-        return (400, fail(docdesk::i18n::tr(lang, "err.badRequest").into()));
+        return (400, fail(docgrove::i18n::tr(lang, "err.badRequest").into()));
     };
     let cfg = match shared.lock() {
         Ok(c) => c.clone(),
-        Err(_) => return (500, fail(docdesk::i18n::tr(lang, "err.internal").into())),
+        Err(_) => return (500, fail(docgrove::i18n::tr(lang, "err.internal").into())),
     };
     let self_change = self_changes.register(
         "save",
@@ -622,7 +622,7 @@ fn handle_save(
                     serde_json::json!({"ok": false, "code": "source_exists"}).to_string(),
                 )
             } else {
-                (200, fail(docdesk::i18n::ui_error_text(lang, &e)))
+                (200, fail(docgrove::i18n::ui_error_text(lang, &e)))
             }
         }
     }
@@ -737,14 +737,14 @@ fn handle_op(
     let lang = ui_lang(shared);
     let fail = |msg: String| serde_json::json!({"ok": false, "error": msg}).to_string();
     if method != "POST" {
-        return (405, fail(docdesk::i18n::tr(lang, "err.postOnly").into()));
+        return (405, fail(docgrove::i18n::tr(lang, "err.postOnly").into()));
     }
     let Ok(req) = serde_json::from_slice::<OpRequest>(body) else {
-        return (400, fail(docdesk::i18n::tr(lang, "err.badRequest").into()));
+        return (400, fail(docgrove::i18n::tr(lang, "err.badRequest").into()));
     };
     let cfg = match shared.lock() {
         Ok(c) => c.clone(),
-        Err(_) => return (500, fail(docdesk::i18n::tr(lang, "err.internal").into())),
+        Err(_) => return (500, fail(docgrove::i18n::tr(lang, "err.internal").into())),
     };
     let self_change = self_changes.register(&req.op, self_op_paths(&cfg, &req));
     let result: anyhow::Result<String> = match req.op.as_str() {
@@ -787,7 +787,7 @@ fn handle_op(
                 req.path,
                 save::log_message(&e)
             );
-            (200, fail(docdesk::i18n::ui_error_text(lang, &e)))
+            (200, fail(docgrove::i18n::ui_error_text(lang, &e)))
         }
     }
 }
@@ -831,7 +831,7 @@ struct Ui {
 const APP_PAGE_URL: &str = "doc-reader://localhost/app";
 
 /// 应用图标（256×256 RGBA PNG），托盘图标与窗口图标共用，和安装包里的图标保持一致
-const APP_ICON_PNG: &[u8] = include_bytes!("../../packaging/linux/docdesk.png");
+const APP_ICON_PNG: &[u8] = include_bytes!("../../packaging/linux/docgrove.png");
 
 /// 托盘菜单项图标（36×36 RGBA PNG，SVG 源文件在 assets/tray/）
 const TRAY_ICON_OPEN: &[u8] = include_bytes!("../../assets/tray/open.png");
@@ -921,9 +921,9 @@ fn send_update_check(
 ) {
     let _ = proxy.send_event(UserEvent::UpdateCheckStarted);
     // 每次检查是独立的流程，不沿用调度循环或事件的 trace id
-    docdesk::trace::spawn_flow(docdesk::trace::FLOW_UPDATE_CHECK, move || {
+    docgrove::trace::spawn_flow(docgrove::trace::FLOW_UPDATE_CHECK, move || {
         let result =
-            docdesk::update::check_for_update(env!("CARGO_PKG_VERSION"), &cache_path, force)
+            docgrove::update::check_for_update(env!("CARGO_PKG_VERSION"), &cache_path, force)
                 .map_err(|error| format!("{error:#}"));
         let _ = proxy.send_event(UserEvent::UpdateCheckCompleted { manual, result });
     });
@@ -1462,7 +1462,7 @@ fn spawn_watcher(
             match rx.recv_timeout(wait) {
                 Ok(WatcherCommand::Config(new_cfg)) => {
                     // 配置变更是 spec 中的流程入口：每次变更开始一个新的流程
-                    let _flow = docdesk::trace::flow(docdesk::trace::FLOW_CONFIG_CHANGE);
+                    let _flow = docgrove::trace::flow(docgrove::trace::FLOW_CONFIG_CHANGE);
                     let reload_page = settings_save::requires_page_reload(&cfg, &new_cfg);
                     let roots_changed = cfg.roots != new_cfg.roots;
                     let indexing_scope_changed = roots_changed
@@ -1652,14 +1652,14 @@ impl Ui {
             .cfg
             .exclude
             .iter()
-            .filter(|entry| !docdesk::config::DEFAULT_EXCLUDE.contains(&entry.as_str()))
+            .filter(|entry| !docgrove::config::DEFAULT_EXCLUDE.contains(&entry.as_str()))
             .cloned()
             .collect();
         extra_excludes.sort();
         let init = serde_json::json!({
             "roots": self.cfg.roots.iter().map(|r| r.path.to_string_lossy().into_owned()).collect::<Vec<_>>(),
-            "maxRoots": docdesk::config::MAX_ROOTS,
-            "maxExcludes": docdesk::config::MAX_EXTRA_EXCLUDES,
+            "maxRoots": docgrove::config::MAX_ROOTS,
+            "maxExcludes": docgrove::config::MAX_EXTRA_EXCLUDES,
             "intervalMinutes": self.cfg.interval.as_secs() / 60,
             "theme": self.cfg.theme.as_str(),
             "maxSizeKb": self.cfg.max_size / 1024,
@@ -1667,21 +1667,21 @@ impl Ui {
             "extensions": self.cfg.extensions.iter().cloned().collect::<Vec<_>>().join(", "),
             "exclude": extra_excludes.join("\n"),
             "logDir": self.cfg.log_dir.to_string_lossy(),
-            "logDirMode": if docdesk::config::system_log_dir().ok().as_ref() == Some(&self.cfg.log_dir) { "system" } else { "custom" },
-            "systemLogDir": docdesk::config::system_log_dir().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default(),
+            "logDirMode": if docgrove::config::system_log_dir().ok().as_ref() == Some(&self.cfg.log_dir) { "system" } else { "custom" },
+            "systemLogDir": docgrove::config::system_log_dir().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default(),
             "language": self.cfg.lang_setting.map(|l| l.code()).unwrap_or("auto"),
             "closeBehavior": self.cfg.close_behavior.as_str(),
             "checkUpdates": self.cfg.check_updates,
             "logLevel": self.cfg.log_level.code(),
             "logTiming": self.cfg.log_timing,
             "lang": self.cfg.lang.code(),
-            "i18n": docdesk::i18n::table(self.cfg.lang),
+            "i18n": docgrove::i18n::table(self.cfg.lang),
         });
         let html = SETTINGS_HTML.replacen("/*__INIT__*/null", &script_json(&init), 1);
 
         let result: Result<SettingsWindow> = (|| {
             let window = popup_window_builder()
-                .with_title(docdesk::i18n::tr(self.cfg.lang, "s.title"))
+                .with_title(docgrove::i18n::tr(self.cfg.lang, "s.title"))
                 .with_inner_size(LogicalSize::new(560.0, 620.0))
                 .with_min_inner_size(LogicalSize::new(520.0, 460.0))
                 .with_resizable(true)
@@ -1772,7 +1772,7 @@ impl Ui {
         let shown = bad.to_string_lossy().into_owned();
         rfd::MessageDialog::new()
             .set_title(APP_TITLE)
-            .set_description(docdesk::i18n::trf(
+            .set_description(docgrove::i18n::trf(
                 lang,
                 "dlg.logDirNotWritable",
                 &[shown.as_str()],
@@ -1808,7 +1808,7 @@ impl Ui {
             // 无法确认是否有未保存的编辑时不保存，避免静默丢失编辑内容
             self.pending_settings = None;
             log_error!("Failed to check unsaved edits before saving settings: {e}");
-            let text = docdesk::i18n::ui_error_text(self.cfg.lang, &anyhow::Error::from(e));
+            let text = docgrove::i18n::ui_error_text(self.cfg.lang, &anyhow::Error::from(e));
             let js = format!(
                 "onSaveResult(false, {})",
                 serde_json::to_string(&text).unwrap_or_default()
@@ -1839,7 +1839,7 @@ impl Ui {
                 apply_logging(&new_cfg);
                 if new_cfg.log_dir != self.cfg.log_dir {
                     // 日志目录变化：切换到新目录（init_log 会在新位置继续写日志）
-                    if let Err(e) = docdesk::init_log(&new_cfg.log_dir) {
+                    if let Err(e) = docgrove::init_log(&new_cfg.log_dir) {
                         log_error!("Failed to switch log directory: {e:#}");
                     }
                 }
@@ -1876,11 +1876,11 @@ impl Ui {
                 self.settings = None;
             }
             Err(e) => {
-                if let Some(bad) = e.downcast_ref::<docdesk::config::LogDirNotWritable>() {
+                if let Some(bad) = e.downcast_ref::<docgrove::config::LogDirNotWritable>() {
                     let bad_path = bad.path.clone();
                     self.pick_writable_log_dir(&bad_path);
                 }
-                let text = docdesk::i18n::ui_error_text(self.cfg.lang, &e);
+                let text = docgrove::i18n::ui_error_text(self.cfg.lang, &e);
                 let js = format!(
                     "onSaveResult(false, {})",
                     serde_json::to_string(&text).unwrap_or_default()
@@ -1979,25 +1979,25 @@ impl Ui {
         let menu = Menu::new();
         let open = tray_menu_item(
             "docdesk.open",
-            docdesk::i18n::tr(lang, "tray.open"),
+            docgrove::i18n::tr(lang, "tray.open"),
             true,
             TRAY_ICON_OPEN,
         )?;
         let settings = tray_menu_item(
             "docdesk.settings",
-            docdesk::i18n::tr(lang, "tray.settings"),
+            docgrove::i18n::tr(lang, "tray.settings"),
             true,
             TRAY_ICON_SETTINGS,
         )?;
         let about = tray_menu_item(
             "docdesk.about",
-            docdesk::i18n::tr(lang, "tray.about"),
+            docgrove::i18n::tr(lang, "tray.about"),
             true,
             TRAY_ICON_ABOUT,
         )?;
         let check_updates = tray_menu_item(
             "docdesk.check-updates",
-            docdesk::i18n::tr(lang, "tray.checkUpdates"),
+            docgrove::i18n::tr(lang, "tray.checkUpdates"),
             true,
             TRAY_ICON_CHECK_UPDATES,
         )?;
@@ -2009,7 +2009,7 @@ impl Ui {
         )?;
         let quit = tray_menu_item(
             "docdesk.quit",
-            docdesk::i18n::tr(lang, "tray.quit"),
+            docgrove::i18n::tr(lang, "tray.quit"),
             true,
             TRAY_ICON_QUIT,
         )?;
@@ -2041,31 +2041,31 @@ impl Ui {
     fn update_menu_text(&self) -> String {
         match &self.update_notice {
             Some(release) => {
-                docdesk::i18n::trf(self.cfg.lang, "tray.updateAvailable", &[&release.version])
+                docgrove::i18n::trf(self.cfg.lang, "tray.updateAvailable", &[&release.version])
             }
             None if matches!(&self.update_view, UpdateView::Current) => {
-                docdesk::i18n::tr(self.cfg.lang, "tray.upToDate").into()
+                docgrove::i18n::tr(self.cfg.lang, "tray.upToDate").into()
             }
             None if matches!(&self.update_view, UpdateView::Checking) => {
-                docdesk::i18n::tr(self.cfg.lang, "tray.checking").into()
+                docgrove::i18n::tr(self.cfg.lang, "tray.checking").into()
             }
-            None => docdesk::i18n::tr(self.cfg.lang, "tray.updateUnknown").into(),
+            None => docgrove::i18n::tr(self.cfg.lang, "tray.updateUnknown").into(),
         }
     }
 
     fn update_status_text(&self) -> String {
         match &self.update_view {
             UpdateView::NotChecked => {
-                docdesk::i18n::tr(self.cfg.lang, "about.update.notChecked").into()
+                docgrove::i18n::tr(self.cfg.lang, "about.update.notChecked").into()
             }
             UpdateView::Checking => {
-                docdesk::i18n::tr(self.cfg.lang, "about.update.checking").into()
+                docgrove::i18n::tr(self.cfg.lang, "about.update.checking").into()
             }
-            UpdateView::Current => docdesk::i18n::tr(self.cfg.lang, "about.update.current").into(),
+            UpdateView::Current => docgrove::i18n::tr(self.cfg.lang, "about.update.current").into(),
             UpdateView::Available(version) => {
-                docdesk::i18n::trf(self.cfg.lang, "about.update.available", &[version])
+                docgrove::i18n::trf(self.cfg.lang, "about.update.available", &[version])
             }
-            UpdateView::Failed => docdesk::i18n::tr(self.cfg.lang, "about.update.failed").into(),
+            UpdateView::Failed => docgrove::i18n::tr(self.cfg.lang, "about.update.failed").into(),
         }
     }
 
@@ -2116,7 +2116,7 @@ impl Ui {
     fn open_update_release(&self) {
         if let Some(release) = &self.update_notice {
             let url = release.url.clone();
-            docdesk::trace::spawn_in_flow(move || {
+            docgrove::trace::spawn_in_flow(move || {
                 if let Err(error) = open::that(&url) {
                     log_error!("Failed to open GitHub Release page: {error}");
                 }
@@ -2204,7 +2204,7 @@ impl Ui {
         let update_status = self.update_status_text();
         let result: Result<AboutWindow> = (|| {
             let window = popup_window_builder()
-                .with_title(docdesk::i18n::tr(lang, "about.title"))
+                .with_title(docgrove::i18n::tr(lang, "about.title"))
                 .with_inner_size(LogicalSize::new(420.0, 220.0))
                 .with_resizable(false)
                 .build(target)?;
@@ -2517,7 +2517,7 @@ impl Ui {
 /// 抢占页面自定义的渲染区全选行为。
 #[cfg(target_os = "macos")]
 fn install_macos_edit_menu() {
-    let app_menu = Submenu::new("DocDesk", true);
+    let app_menu = Submenu::new("DocGrove", true);
     let _ = app_menu.append_items(&[
         &PredefinedMenuItem::about(None, None),
         &PredefinedMenuItem::separator(),
@@ -2541,18 +2541,18 @@ fn install_macos_edit_menu() {
 }
 
 fn main() {
-    docdesk::trace::init_tracing();
-    docdesk::install_panic_log();
+    docgrove::trace::init_tracing();
+    docgrove::install_panic_log();
     // GUI 程序没有终端可以显示错误，启动失败时用原生弹窗提示
     if let Err(e) = run() {
         log_error!("Startup failed: {e:#}");
         rfd::MessageDialog::new()
             .set_title(APP_TITLE)
-            .set_description(docdesk::i18n::trf(
-                docdesk::i18n::system_lang(),
+            .set_description(docgrove::i18n::trf(
+                docgrove::i18n::system_lang(),
                 "dlg.startFail",
-                &[&docdesk::i18n::ui_error_text(
-                    docdesk::i18n::system_lang(),
+                &[&docgrove::i18n::ui_error_text(
+                    docgrove::i18n::system_lang(),
                     &e,
                 )],
             ))
@@ -2563,7 +2563,7 @@ fn main() {
 
 fn run() -> Result<()> {
     // 启动流程：配置、窗口与 WebView 的创建；进入事件循环前结束（见下方 drop）
-    let startup = docdesk::trace::flow("startup");
+    let startup = docgrove::trace::flow("startup");
     let startup_started = Instant::now();
     let cli = Cli::parse();
     // 更名前的数据（Doc Reader 目录）：首次启动新版本时复制到新的数据目录
@@ -2590,10 +2590,10 @@ fn run() -> Result<()> {
             Err(e) => log_warn!("Warning: failed to save language setting: {e:#}"),
         }
     }
-    if let Err(e) = docdesk::init_log(&cfg.log_dir) {
+    if let Err(e) = docgrove::init_log(&cfg.log_dir) {
         log_warn!("Warning: {e:#} (logging to terminal only)");
     }
-    docdesk::log_environment(&cfg);
+    docgrove::log_environment(&cfg);
     for r in &cfg.roots {
         log_info!("Root [{}]: {}", r.label, r.path.display());
     }
@@ -2703,7 +2703,7 @@ fn run() -> Result<()> {
     );
     log_startup_profile(startup_started, "initial fingerprint moved to background");
 
-    let update_cache_path = config::app_data_dir()?.join(docdesk::update::CACHE_FILE_NAME);
+    let update_cache_path = config::app_data_dir()?.join(docgrove::update::CACHE_FILE_NAME);
     let (update_tx, update_rx) = mpsc::channel::<Config>();
     spawn_update_scheduler(
         cfg.clone(),
@@ -2740,7 +2740,7 @@ fn run() -> Result<()> {
     drop(startup);
     event_loop.run(move |event, target, control_flow| {
         // 每个事件循环事件是一个执行流程（UI 请求、托盘、更新结果等）
-        let _flow = docdesk::trace::flow("ui-event");
+        let _flow = docgrove::trace::flow("ui-event");
         *control_flow = ControlFlow::Wait;
         match event {
             Event::NewEvents(StartCause::Init) => {

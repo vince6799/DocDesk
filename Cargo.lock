@@ -734,7 +734,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "docdesk"
+name = "docgrove"
 version = "0.1.21"
 dependencies = [
  "anyhow",

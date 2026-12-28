@@ -95,7 +95,7 @@ jobs:
           for entry in "aarch64-apple-darwin:arm64" "x86_64-apple-darwin:x86_64"; do
             target="${entry%%:*}"
             want="${entry##*:}"
-            for bin in docdesk docdesk-cli; do
+            for bin in docgrove docgrove-cli; do
               path="target/${target}/release/${bin}"
               got="$(lipo -archs "$path")"
               echo "${path}: ${got}"
@@ -109,12 +109,12 @@ jobs:
       - name: Package (Linux)
         if: runner.os == 'Linux'
         run: |
-          dist=dist/DocDesk-${{ matrix.name }}
+          dist=dist/DocGrove-${{ matrix.name }}
           mkdir -p "$dist"
-          cp target/${{ matrix.target }}/release/docdesk target/${{ matrix.target }}/release/docdesk-cli "$dist/"
-          cp packaging/linux/docdesk.png "$dist/DocDesk.png"
-          cp docdesk.example.toml README.md README.zh-CN.md README.zh-TW.md README.ja.md "$dist/"
-          tar -czf "DocDesk-${{ matrix.name }}.tar.gz" -C dist "DocDesk-${{ matrix.name }}"
+          cp target/${{ matrix.target }}/release/docgrove target/${{ matrix.target }}/release/docgrove-cli "$dist/"
+          cp packaging/linux/docgrove.png "$dist/DocGrove.png"
+          cp docgrove.example.toml README.md README.zh-CN.md README.zh-TW.md README.ja.md "$dist/"
+          tar -czf "DocGrove-${{ matrix.name }}.tar.gz" -C dist "DocGrove-${{ matrix.name }}"
 
       # Package tar.gz and .app.zip for arm64 and x86_64 separately, keeping the original artifact names
       - name: Package (macOS)
@@ -124,33 +124,33 @@ jobs:
             target="${entry%%:*}"
             pkg_name="${entry##*:}"
 
-            dist="dist/DocDesk-${pkg_name}"
+            dist="dist/DocGrove-${pkg_name}"
             mkdir -p "$dist"
-            cp "target/${target}/release/docdesk" "target/${target}/release/docdesk-cli" "$dist/"
-            cp docdesk.example.toml README.md README.zh-CN.md README.zh-TW.md README.ja.md "$dist/"
-            tar -czf "DocDesk-${pkg_name}.tar.gz" -C dist "DocDesk-${pkg_name}"
+            cp "target/${target}/release/docgrove" "target/${target}/release/docgrove-cli" "$dist/"
+            cp docgrove.example.toml README.md README.zh-CN.md README.zh-TW.md README.ja.md "$dist/"
+            tar -czf "DocGrove-${pkg_name}.tar.gz" -C dist "DocGrove-${pkg_name}"
 
             rm -rf dist-app
-            bash packaging/macos/make-app.sh "target/${target}/release/docdesk" dist-app "${RELEASE_TAG#v}"
-            ditto -c -k --keepParent "dist-app/DocDesk.app" "DocDesk-${pkg_name}.app.zip"
+            bash packaging/macos/make-app.sh "target/${target}/release/docgrove" dist-app "${RELEASE_TAG#v}"
+            ditto -c -k --keepParent "dist-app/DocGrove.app" "DocGrove-${pkg_name}.app.zip"
           done
 
       - name: Package (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $dist = "dist/DocDesk-${{ matrix.name }}"
+          $dist = "dist/DocGrove-${{ matrix.name }}"
           New-Item -ItemType Directory -Force -Path $dist | Out-Null
-          Copy-Item "target/${{ matrix.target }}/release/docdesk.exe", "target/${{ matrix.target }}/release/docdesk-cli.exe" -Destination $dist
-          Copy-Item docdesk.example.toml, README.md, README.zh-CN.md, README.zh-TW.md, README.ja.md -Destination $dist
-          Compress-Archive -Path $dist -DestinationPath "DocDesk-${{ matrix.name }}.zip"
+          Copy-Item "target/${{ matrix.target }}/release/docgrove.exe", "target/${{ matrix.target }}/release/docgrove-cli.exe" -Destination $dist
+          Copy-Item docgrove.example.toml, README.md, README.zh-CN.md, README.zh-TW.md, README.ja.md -Destination $dist
+          Compress-Archive -Path $dist -DestinationPath "DocGrove-${{ matrix.name }}.zip"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: DocDesk-${{ matrix.name }}
+          name: DocGrove-${{ matrix.name }}
           path: |
-            DocDesk-*.tar.gz
-            DocDesk-*.zip
+            DocGrove-*.tar.gz
+            DocGrove-*.zip
           retention-days: 1
 
   release:
@@ -177,7 +177,7 @@ jobs:
           generate_release_notes: true
           body: |
             ### 📥 Download and verification
-            - **macOS**: Apple Silicon (M1/M2/M3/M4) users download `DocDesk-macos-arm64.app.zip`; Intel users download `DocDesk-macos-x86_64.app.zip`.
+            - **macOS**: Apple Silicon (M1/M2/M3/M4) users download `DocGrove-macos-arm64.app.zip`; Intel users download `DocGrove-macos-x86_64.app.zip`.
             - **Integrity check**: put the installer and `SHA256SUMS.txt` in the same directory, then run `sha256sum -c SHA256SUMS.txt`.
 
             ---
@@ -195,7 +195,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           CURRENT_RUN_ID: ${{ github.run_id }}
         run: |
-          gh api repos/${{ github.repository }}/actions/artifacts --paginate -q '.artifacts[] | select(.name | startswith("DocDesk-")) | select(.workflow_run.id != ($ENV.CURRENT_RUN_ID | tonumber)) | .id' | \
+          gh api repos/${{ github.repository }}/actions/artifacts --paginate -q '.artifacts[] | select(.name | startswith("DocGrove-")) | select(.workflow_run.id != ($ENV.CURRENT_RUN_ID | tonumber)) | .id' | \
           while read -r id; do
             echo "Deleting old artifact ID: $id"
             gh api -X DELETE repos/${{ github.repository }}/actions/artifacts/$id
