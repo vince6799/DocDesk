@@ -1,7 +1,7 @@
 ---
 title: "更新检查"
 owner: "@vince6799"
-decisions: ["ADR-update-check-00001"]
+decisions: ["ADR-update-check-00001", "ADR-shared-00006"]
 ---
 
 # 更新检查
@@ -27,14 +27,14 @@ Not in scope：
 
 ### 更新检查通过 releases/latest 重定向端点完成，不受 GitHub REST API 限流影响
 
-检查请求 `github.com/vince6799/DocDesk/releases/latest`，不跟随重定向，从 `Location` 响应头解析最新版本与发布页地址（ADR-update-check-00001）。
+检查请求 `github.com/vince6799/DocGrove/releases/latest`，不跟随重定向，从 `Location` 响应头解析最新版本与发布页地址（ADR-update-check-00001）。
 
 #### BHV-update-check-001: 启动时经重定向端点检查更新
 
-- Status: active
+- Status: planned
 - Given: 图形应用启动，且缓存中没有 24 小时内的检查结果
 - When: 启动时的更新检查执行
-- Then: 请求发往 `github.com/vince6799/DocDesk/releases/latest`（返回 302），最新版本与发布页地址从 `Location` 解析；期间不请求 `api.github.com`
+- Then: 请求发往 `github.com/vince6799/DocGrove/releases/latest`（返回 302），最新版本与发布页地址从 `Location` 解析；期间不请求 `api.github.com`
 
 #### BHV-update-check-002: 24 小时内的检查结果被复用
 
@@ -56,10 +56,10 @@ Not in scope：
 
 #### BHV-update-check-004: 高于当前版本的稳定版被提示
 
-- Status: active
+- Status: planned
 - Given: 解析出的最新版本（如 0.2.0）高于当前版本（如 0.1.17），且不是 pre-release
 - When: 检查完成
-- Then: 结果为"有更新"，包含版本号与形如 `releases/tag/v0.2.0` 且属于 `vince6799/DocDesk` 仓库的发布页地址
+- Then: 结果为"有更新"，包含版本号与形如 `releases/tag/v0.2.0` 且属于 `vince6799/DocGrove` 仓库的发布页地址
 
 #### BHV-update-check-005: 当前或更低版本不提示
 
@@ -77,8 +77,8 @@ Not in scope：
 
 #### BHV-update-check-007: 归属校验拒绝非本仓库发布页
 
-- Status: active
-- Given: 解析得到的发布页地址不指向 `github.com/vince6799/DocDesk/releases/tag/`
+- Status: planned
+- Given: 解析得到的发布页地址不指向 `github.com/vince6799/DocGrove/releases/tag/`
 - When: 检查运行
 - Then: 该结果被拒绝并记录日志，不提示更新
 
@@ -96,6 +96,7 @@ Not in scope：
 ## Choices
 
 * ADR-update-check-00001：更新检查经 `releases/latest` 重定向端点解析最新版本，不经 GitHub REST API；Vince Ding 于 2026-12-23 接受。
+* ADR-shared-00006：仓库名由 DocDesk 改为 DocGrove，更新检查地址与发布页归属校验改为 `vince6799/DocGrove`；Vince Ding 于 2026-12-28 接受。
 * spec-level: 应用不自动下载或安装更新，只在检查结果中提供打开下载页的入口；README 与既往版本已向用户承诺这一点，检查能力不包含安装行为。
 * spec-level: 自动检查间隔固定为 24 小时，不做成可配置项；与 README 已有承诺一致，若将来需要可配置再立决策。
 * spec-level: 失败时不做自动重试；下一次启动或 24 小时后的自动检查、以及手动强制检查已覆盖重试场景，额外重试会增加共享网络下的请求压力。
