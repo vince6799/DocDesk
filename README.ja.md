@@ -53,7 +53,7 @@ cargo build --release
 macOS アプリをパッケージ化するには、次を実行します。
 
 ```bash
-packaging/macos/make-app.sh target/release/docgrove dist 0.1.15 # x-release-please-version
+packaging/macos/make-app.sh target/release/docgrove dist 0.1.21 # x-release-please-version
 # 出力：dist/DocGrove.app
 ```
 
