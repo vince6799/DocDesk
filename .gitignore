@@ -1,5 +1,6 @@
 target/
 dist/
+docgrove.toml
 docdesk.toml
 .DS_Store
 dist-rebuilt/

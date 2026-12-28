@@ -1368,7 +1368,15 @@ const STRINGS: &[(&str, [&str; 4])] = &[
         ["显示窗口", "顯示視窗", "Show window", "ウィンドウを表示"],
     ),
     ("tray.settings", ["设置", "設定", "Settings", "設定"]),
-    ("tray.about", ["关于", "關於", "About", "バージョン情報"]),
+    (
+        "tray.about",
+        [
+            "关于 DocGrove",
+            "關於 DocGrove",
+            "About DocGrove",
+            "DocGrove について",
+        ],
+    ),
     ("tray.quit", ["退出", "結束", "Quit", "終了"]),
     (
         "tray.checkUpdates",
@@ -1422,10 +1430,10 @@ const STRINGS: &[(&str, [&str; 4])] = &[
     (
         "about.description",
         [
-            "本地文档浏览与索引工具",
-            "本機文件瀏覽與索引工具",
-            "A local document viewer and indexer",
-            "ローカル文書の閲覧・インデックスツール",
+            "DocGrove — 本地文档浏览与索引工具",
+            "DocGrove — 本機文件瀏覽與索引工具",
+            "DocGrove — a local document viewer and indexer",
+            "DocGrove — ローカル文書の閲覧・インデックスツール",
         ],
     ),
     (
