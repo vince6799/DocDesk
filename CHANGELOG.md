@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.1.22](https://github.com/vince6799/DocGrove/compare/v0.1.21...v0.1.22) (2026-12-28)
+
+
+### ✨ 新功能 / Features
+
+* rename product to DocGrove ([75e3f38](https://github.com/vince6799/DocGrove/commit/75e3f38d88e6de081695cd605e38168fcf3106ba))
+* rename product to DocGrove ([#95](https://github.com/vince6799/DocGrove/issues/95)) ([7415b86](https://github.com/vince6799/DocGrove/commit/7415b86b419bc49794f20bbf46e6f8b228c374ba))
+
+
+### 📝 规格 / Specs
+
+* add product-name spec and DocGrove rename ADRs ([#94](https://github.com/vince6799/DocGrove/issues/94)) ([36b6e6e](https://github.com/vince6799/DocGrove/commit/36b6e6e8fcdee6b745fbf6ed1caadc5f35120464))
+
 ## [0.1.21](https://github.com/vince6799/DocDesk/compare/v0.1.20...v0.1.21) (2026-12-24)
 
 
