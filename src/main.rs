@@ -1,23 +1,23 @@
 use anyhow::Result;
 use clap::Parser;
-use docdesk::{log_info, log_warn};
+use docgrove::{log_info, log_warn};
 
-use docdesk::config::{self, Cli};
-use docdesk::{index, watch_loop};
+use docgrove::config::{self, Cli};
+use docgrove::{index, watch_loop};
 
 fn main() -> Result<()> {
-    docdesk::trace::init_tracing();
-    docdesk::install_panic_log();
-    let startup = docdesk::trace::flow("startup");
+    docgrove::trace::init_tracing();
+    docgrove::install_panic_log();
+    let startup = docgrove::trace::flow("startup");
     let cli = Cli::parse();
     let cfg = config::resolve(cli)?;
-    docdesk::apply_log_settings(cfg.log_level, cfg.log_timing);
-    if let Err(e) = docdesk::init_log(&cfg.log_dir) {
+    docgrove::apply_log_settings(cfg.log_level, cfg.log_timing);
+    if let Err(e) = docgrove::init_log(&cfg.log_dir) {
         log_warn!("Warning: {e:#} (logging to terminal only)");
     }
-    docdesk::log_environment(&cfg);
+    docgrove::log_environment(&cfg);
     if !cfg.root_is_set() {
-        anyhow::bail!("No index root set: use --root or set root in docdesk.toml");
+        anyhow::bail!("No index root set: use --root or set root in docgrove.toml");
     }
 
     for r in &cfg.roots {

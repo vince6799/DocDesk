@@ -31,7 +31,7 @@ Not in scope：
 
 #### BHV-update-check-001: 启动时经重定向端点检查更新
 
-- Status: planned
+- Status: active
 - Given: 图形应用启动，且缓存中没有 24 小时内的检查结果
 - When: 启动时的更新检查执行
 - Then: 请求发往 `github.com/vince6799/DocGrove/releases/latest`（返回 302），最新版本与发布页地址从 `Location` 解析；期间不请求 `api.github.com`
@@ -56,7 +56,7 @@ Not in scope：
 
 #### BHV-update-check-004: 高于当前版本的稳定版被提示
 
-- Status: planned
+- Status: active
 - Given: 解析出的最新版本（如 0.2.0）高于当前版本（如 0.1.17），且不是 pre-release
 - When: 检查完成
 - Then: 结果为"有更新"，包含版本号与形如 `releases/tag/v0.2.0` 且属于 `vince6799/DocGrove` 仓库的发布页地址
@@ -77,7 +77,7 @@ Not in scope：
 
 #### BHV-update-check-007: 归属校验拒绝非本仓库发布页
 
-- Status: planned
+- Status: active
 - Given: 解析得到的发布页地址不指向 `github.com/vince6799/DocGrove/releases/tag/`
 - When: 检查运行
 - Then: 该结果被拒绝并记录日志，不提示更新

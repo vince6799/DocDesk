@@ -33,42 +33,42 @@ Not in scope：
 
 #### BHV-product-name-001: 主窗口标题显示 DocGrove
 
-- Status: planned
+- Status: active
 - Given: 图形应用启动
 - When: 用户查看主窗口标题
 - Then: 标题包含 `DocGrove`（有版本信息时形如 `DocGrove v<版本>`），不包含 `DocDesk`
 
 #### BHV-product-name-002: 托盘菜单与关于文案显示 DocGrove
 
-- Status: planned
+- Status: active
 - Given: 图形应用已启动，界面语言为任一支持的语言
 - When: 用户查看托盘菜单的关于项与关于对话框的标题和描述
 - Then: 文案中的产品名为 `DocGrove`（例如英文为 `About DocGrove`），不出现 `DocDesk`
 
 #### BHV-product-name-003: macOS 应用包使用 DocGrove 名称
 
-- Status: planned
+- Status: active
 - Given: 用打包脚本生成 macOS 应用包
 - When: 用户查看应用包名称、访达显示名称与 bundle id
 - Then: 应用包为 `DocGrove.app`，`CFBundleName` 与 `CFBundleDisplayName` 为 `DocGrove`，`CFBundleIdentifier` 为 `local.docgrove`，可执行文件为 `DocGrove.app/Contents/MacOS/docgrove`
 
 #### BHV-product-name-004: 构建产物使用 docgrove 名称
 
-- Status: planned
+- Status: active
 - Given: 从源码构建项目
 - When: 构建完成
 - Then: 生成的可执行文件为 `docgrove`（图形应用）与 `docgrove-cli`（命令行工具）
 
 #### BHV-product-name-005: 命令行工具默认输出 docgrove.html
 
-- Status: planned
+- Status: active
 - Given: 命令行工具配置了至少一个索引根目录，且未显式指定输出文件
 - When: 用户运行 `docgrove-cli` 生成静态页面
 - Then: 默认输出文件为第一个根目录下的 `docgrove.html`
 
 #### BHV-product-name-006: 日志文件与默认日志目录使用新名称
 
-- Status: planned
+- Status: active
 - Given: 应用未配置自定义日志目录
 - When: 应用写入日志文件
 - Then: 日志文件名为 `docgrove.log`（轮转文件为 `docgrove.log.old`）；默认日志目录在 macOS 为 `~/Library/Logs/DocGrove`，Windows 为 `%LOCALAPPDATA%\DocGrove\logs`，Linux 为 `~/.local/state/docgrove`
@@ -77,28 +77,28 @@ Not in scope：
 
 #### BHV-product-name-007: 首次启动复制旧数据目录
 
-- Status: planned
+- Status: active
 - Given: 系统用户数据目录下存在旧 `DocDesk` 目录（含设置、收藏与最近浏览数据库），且新 `DocGrove` 目录不存在
 - When: 新版应用启动
 - Then: 旧 `DocDesk` 目录被复制为 `DocGrove` 目录，收藏、最近文档与设置在应用内保持可见；旧 `DocDesk` 目录保留不删
 
 #### BHV-product-name-008: 新数据目录已存在时不迁移也不覆盖
 
-- Status: planned
+- Status: active
 - Given: 用户数据目录下已存在 `DocGrove` 目录（无论 `DocDesk` 目录是否存在）
 - When: 应用启动
 - Then: 不发生复制，`DocGrove` 目录内容保持不变
 
 #### BHV-product-name-009: 默认位置只有旧配置文件时复制为 docgrove.toml 并读取
 
-- Status: planned
+- Status: active
 - Given: 默认配置位置（图形应用为用户数据目录，命令行工具为可执行文件同目录）没有 `docgrove.toml`，但存在旧 `docdesk.toml`
 - When: 应用读取默认配置
 - Then: `docdesk.toml` 被复制为同目录的 `docgrove.toml`，应用按其中的配置运行；旧 `docdesk.toml` 保留不删
 
 #### BHV-product-name-010: 默认位置存在 docgrove.toml 时不读取旧配置文件
 
-- Status: planned
+- Status: active
 - Given: 默认配置位置已存在 `docgrove.toml`（无论同目录是否有 `docdesk.toml`）
 - When: 应用读取默认配置
 - Then: 应用使用 `docgrove.toml` 的配置，不复制也不改动 `docdesk.toml`

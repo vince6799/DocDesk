@@ -9,7 +9,7 @@ use semver::Version;
 use serde::{Deserialize, Serialize};
 use url::Url;
 
-const RELEASE_LATEST: &str = "https://github.com/vince6799/DocDesk/releases/latest";
+const RELEASE_LATEST: &str = "https://github.com/vince6799/DocGrove/releases/latest";
 pub const CACHE_FILE_NAME: &str = "update-state.json";
 const CHECK_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
 
@@ -75,7 +75,7 @@ fn check_for_update_from(
     log_info!("Update check: requesting {base} (current {current}, force {force})");
     let response = match agent
         .get(base)
-        .set("User-Agent", &format!("DocDesk/{current}"))
+        .set("User-Agent", &format!("DocGrove/{current}"))
         .call()
     {
         Ok(response) => response,
@@ -233,9 +233,9 @@ fn validate_release_url(value: &str) -> Result<()> {
     let url = Url::parse(value).context("Invalid release page URL")?;
     if url.scheme() != "https"
         || url.host_str() != Some("github.com")
-        || !url.path().starts_with("/vince6799/DocDesk/releases/tag/")
+        || !url.path().starts_with("/vince6799/DocGrove/releases/tag/")
     {
-        bail!("Release page URL does not belong to the DocDesk GitHub repository");
+        bail!("Release page URL does not belong to the DocGrove GitHub repository");
     }
     Ok(())
 }
